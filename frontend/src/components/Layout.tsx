@@ -49,7 +49,10 @@ export function Layout({
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
-  const { sidebar, toggleSidebar, theater } = useUiState()
+  const { sidebar, toggleSidebar, theater, immersive } = useUiState()
+  // Theater and immersive both put the navigation away. Theater also takes all
+  // the padding; immersive keeps a little, and the page keeps its own header.
+  const navHidden = theater || immersive
 
   useDismissableLayer({
     open: mobileOpen,
@@ -72,7 +75,7 @@ export function Layout({
   const fullWidth = location.pathname.startsWith('/watch')
   // One value drives the sidebar and the content offset, so they can never
   // disagree - which is what a hard-coded `lg:pl-60` guaranteed they would.
-  const sidebarWidth = theater ? '0rem' : rail ? RAIL_WIDTH : EXPANDED_WIDTH
+  const sidebarWidth = navHidden ? '0rem' : rail ? RAIL_WIDTH : EXPANDED_WIDTH
 
   return (
     <div
@@ -86,15 +89,15 @@ export function Layout({
         Skip to content
       </a>
 
-      {/* Sidebar: expanded, or collapsed to an icon rail. Theater mode slides
-          it out of the way entirely. */}
+      {/* Sidebar: expanded, or collapsed to an icon rail. Theater and
+          immersive modes slide it out of the way entirely. */}
       <aside
         aria-label="Main navigation"
         style={{ width: rail ? RAIL_WIDTH : EXPANDED_WIDTH }}
         className={cn(
           'fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-ink-700/70 bg-ink-900 py-5 transition-[width,transform] duration-200 lg:flex',
           rail ? 'px-2' : 'px-4',
-          theater && '-translate-x-full',
+          navHidden && '-translate-x-full',
         )}
       >
         <Brand rail={rail} />
@@ -148,7 +151,7 @@ export function Layout({
 
       {/* Content */}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-[var(--sidebar-w)]">
-        {!theater && (
+        {!navHidden && (
           <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-ink-700/70 bg-ink-950/85 px-4 py-3 backdrop-blur lg:hidden">
             <Button
               variant="ghost"
@@ -165,7 +168,13 @@ export function Layout({
           id="main"
           className={cn(
             'w-full flex-1',
-            theater ? 'px-0 py-0' : fullWidth ? 'px-3 py-4 sm:px-4 lg:px-6' : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8',
+            theater
+              ? 'px-0 py-0'
+              : immersive
+                ? 'px-3 py-2'
+                : fullWidth
+                  ? 'px-3 py-4 sm:px-4 lg:px-6'
+                  : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8',
           )}
         >
           {children}

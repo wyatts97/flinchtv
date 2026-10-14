@@ -18,6 +18,7 @@ import {
 } from '@/components/ui'
 import { PREF, readEnumPref, readPref, writePref } from '@/lib/prefs'
 import { useUiState } from '@/lib/uiState'
+import { useMediaQuery } from '@/lib/useMediaQuery'
 import { cn, formatNumber, formatUptime } from '@/lib/utils'
 
 // Wide enough for Twitch's own embed to lay out, narrow enough to leave the
@@ -25,6 +26,14 @@ import { cn, formatNumber, formatUptime } from '@/lib/utils'
 const CHAT_MIN_WIDTH = 260
 const CHAT_MAX_WIDTH = 520
 const CHAT_DEFAULT_WIDTH = 340
+
+// A touch screen held sideways: an iPad, or a phone in landscape. Width is what
+// runs out there. With the sidebar, the page padding and chat beside it, an
+// iPad 1180px wide was left with a 536px player. So the app's navigation steps
+// aside (see `immersive`), chat sits beside the player even below `lg`, and
+// chat starts narrower, because every pixel it gives back goes to the player.
+const COMPACT_QUERY = '(orientation: landscape) and (pointer: coarse) and (min-width: 640px)'
+const CHAT_COMPACT_WIDTH = 300
 
 export default function Watch() {
   const { login } = useParams()
@@ -135,18 +144,27 @@ function LiveTile({ channel }: { channel: Channel }) {
 /* ---------------------------------------------------------- single channel */
 function WatchChannel({ login }: { login: string }) {
   const queryClient = useQueryClient()
-  const { theater, setTheater } = useUiState()
+  const { theater, setTheater, setImmersive } = useUiState()
+  const compact = useMediaQuery(COMPACT_QUERY)
   const [mode, setMode] = useState<WatchMode>(() =>
     readEnumPref(PREF.mode, 'bridged', ['bridged', 'adfree']),
   )
   const [chat, setChat] = useState<'on' | 'off'>(() => readEnumPref(PREF.chat, 'on', ['on', 'off']))
-  const [chatWidth, setChatWidth] = useState(() =>
-    clampChatWidth(readPref(PREF.chatWidth, CHAT_DEFAULT_WIDTH)),
-  )
+  // Null until the viewer drags it, so the default can follow the layout.
+  const [chatWidthPref, setChatWidthPref] = useState<number | null>(() => {
+    const stored = readPref<number | null>(PREF.chatWidth, null)
+    return stored === null ? null : clampChatWidth(stored)
+  })
+  const defaultChatWidth = compact ? CHAT_COMPACT_WIDTH : CHAT_DEFAULT_WIDTH
+  const chatWidth = chatWidthPref ?? defaultChatWidth
 
   // Theater mode belongs to the player, not the route: leaving the page must
   // give the sidebar and the page chrome back.
   useEffect(() => () => setTheater(false), [setTheater])
+  useEffect(() => {
+    setImmersive(compact)
+    return () => setImmersive(false)
+  }, [compact, setImmersive])
 
   const info = useQuery({
     queryKey: ['watch', login],
@@ -168,19 +186,22 @@ function WatchChannel({ login }: { login: string }) {
   }
   const commitChatWidth = useCallback((width: number) => {
     const clamped = clampChatWidth(width)
-    setChatWidth(clamped)
+    setChatWidthPref(clamped)
     writePref(PREF.chatWidth, clamped)
   }, [])
   // Relative, and applied to the latest width rather than the one this handler
   // closed over: a held arrow key fires faster than React re-renders, and every
   // press after the first would otherwise recompute from the same stale value.
-  const nudgeChatWidth = useCallback((delta: number) => {
-    setChatWidth((current) => {
-      const clamped = clampChatWidth(current + delta)
-      writePref(PREF.chatWidth, clamped)
-      return clamped
-    })
-  }, [])
+  const nudgeChatWidth = useCallback(
+    (delta: number) => {
+      setChatWidthPref((current) => {
+        const clamped = clampChatWidth((current ?? defaultChatWidth) + delta)
+        writePref(PREF.chatWidth, clamped)
+        return clamped
+      })
+    },
+    [defaultChatWidth],
+  )
   const onOffline = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['watch', login] })
   }, [queryClient, login])
@@ -203,8 +224,18 @@ function WatchChannel({ login }: { login: string }) {
     window.location.hostname,
   )}&darkpopout`
 
+  // The height that is not the player's: page padding, this page's header and
+  // the gaps. The player is never taller than what is left, so on a screen that
+  // is wide for its height the width it cannot use goes to chat instead.
+  const chromeHeight = compact ? (theater ? '1rem' : '4rem') : theater ? '4rem' : '7rem'
+  const layoutVars = {
+    '--chat-w': `${chatWidth}px`,
+    '--chrome-h': chromeHeight,
+    '--video-max': 'calc((100dvh - var(--chrome-h)) * 16 / 9)',
+  } as CSSProperties
+
   return (
-    <div className={cn('space-y-4', theater && 'space-y-2')}>
+    <div className={cn('space-y-4', (theater || compact) && 'space-y-2')} style={layoutVars}>
       <div className={cn('flex items-center gap-3', theater && 'hidden')}>
         <Link
           to="/watch"
@@ -241,10 +272,16 @@ function WatchChannel({ login }: { login: string }) {
       </div>
 
       <div
-        className={cn('grid gap-4', chat === 'on' && 'lg:grid-cols-[minmax(0,1fr)_var(--chat-w)]')}
-        style={{ '--chat-w': `${chatWidth}px` } as CSSProperties}
+        className={cn(
+          'grid',
+          compact ? 'gap-3' : 'gap-4',
+          chat === 'on' &&
+            (compact
+              ? 'grid-cols-[minmax(0,var(--video-max))_minmax(var(--chat-w),1fr)]'
+              : 'lg:grid-cols-[minmax(0,var(--video-max))_minmax(var(--chat-w),1fr)]'),
+        )}
       >
-        <div className="min-w-0 space-y-3">
+        <div className={cn('min-w-0 space-y-3', compact && 'mx-auto w-full max-w-[var(--video-max)]')}>
           {!channel.playable ? (
             <OfflinePanel channel={channel} message="Live playback is disabled for this channel in Channels." />
           ) : channel.is_live ? (
@@ -256,6 +293,8 @@ function WatchChannel({ login }: { login: string }) {
               onModeChange={changeMode}
               poster={channel.thumbnail_url}
               onOffline={onOffline}
+              chatOpen={chat === 'on'}
+              onToggleChat={toggleChat}
             />
           ) : (
             <OfflinePanel
@@ -267,12 +306,17 @@ function WatchChannel({ login }: { login: string }) {
         </div>
 
         {chat === 'on' && (
-          <div className="relative lg:sticky lg:top-6 lg:self-start">
-            <ChatResizer width={chatWidth} onChange={commitChatWidth} onNudge={nudgeChatWidth} />
+          <div className={cn('relative', compact ? 'sticky top-2 self-start' : 'lg:sticky lg:top-6 lg:self-start')}>
+            <ChatResizer
+              width={chatWidth}
+              onChange={commitChatWidth}
+              onNudge={nudgeChatWidth}
+              beside={compact}
+            />
             <aside
               className={cn(
-                'h-[60vh] overflow-hidden rounded-xl border border-ink-700/70 bg-ink-900',
-                theater ? 'lg:h-[calc(100vh-4rem)]' : 'lg:h-[calc(100vh-7rem)]',
+                'overflow-hidden rounded-xl border border-ink-700/70 bg-ink-900',
+                compact ? 'h-[calc(100dvh-var(--chrome-h))]' : 'h-[60vh] lg:h-[calc(100dvh-var(--chrome-h))]',
               )}
             >
               <iframe
@@ -349,16 +393,19 @@ function clampChatWidth(width: number): number {
  *
  * Keyboard accessible as well as draggable: chat width is a real preference,
  * and a mouse-only control would put it out of reach for anyone who does not
- * use one. Rendered only at `lg`, where the two columns exist at all.
+ * use one. Rendered only where the two columns exist at all: at `lg`, or
+ * `beside` the player on a touch screen in landscape.
  */
 function ChatResizer({
   width,
   onChange,
   onNudge,
+  beside,
 }: {
   width: number
   onChange: (width: number) => void
   onNudge: (delta: number) => void
+  beside: boolean
 }) {
   const dragging = useRef(false)
 
@@ -401,7 +448,10 @@ function ChatResizer({
         else return
         event.preventDefault()
       }}
-      className="absolute -left-3 top-0 z-10 hidden h-full w-3 cursor-col-resize touch-none items-center justify-center lg:flex"
+      className={cn(
+        'absolute -left-3 top-0 z-10 h-full w-3 cursor-col-resize touch-none items-center justify-center',
+        beside ? 'flex' : 'hidden lg:flex',
+      )}
     >
       <span className="h-10 w-1 rounded-full bg-ink-700 transition-colors hover:bg-twitch-500" />
     </div>

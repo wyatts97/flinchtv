@@ -18,6 +18,14 @@ interface UiState {
   /** Player fills the window; the sidebar and page chrome step aside. */
   theater: boolean
   setTheater: (value: boolean) => void
+  /**
+   * The app's own chrome - sidebar, mobile header, most of the padding - steps
+   * aside so a page can use the whole screen, while the page keeps its own
+   * header. The watch page asks for it on a touch screen in landscape, where
+   * width is what the player and chat are short of.
+   */
+  immersive: boolean
+  setImmersive: (value: boolean) => void
 }
 
 const UiContext = createContext<UiState | null>(null)
@@ -27,6 +35,7 @@ export function UiStateProvider({ children }: { children: ReactNode }) {
     readEnumPref(PREF.sidebar, 'expanded', SIDEBAR_MODES),
   )
   const [theater, setTheater] = useState(false)
+  const [immersive, setImmersive] = useState(false)
 
   const toggleSidebar = useCallback(() => {
     setSidebar((current) => {
@@ -53,8 +62,8 @@ export function UiStateProvider({ children }: { children: ReactNode }) {
   }, [toggleSidebar])
 
   const value = useMemo(
-    () => ({ sidebar, toggleSidebar, theater, setTheater }),
-    [sidebar, toggleSidebar, theater],
+    () => ({ sidebar, toggleSidebar, theater, setTheater, immersive, setImmersive }),
+    [sidebar, toggleSidebar, theater, immersive],
   )
   return <UiContext.Provider value={value}>{children}</UiContext.Provider>
 }

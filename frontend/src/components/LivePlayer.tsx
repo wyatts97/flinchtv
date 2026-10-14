@@ -4,6 +4,8 @@ import Hls, { type ErrorData } from 'hls.js'
 import {
   Loader2,
   Maximize,
+  MessageSquare,
+  MessageSquareOff,
   Minimize,
   Pause,
   PictureInPicture2,
@@ -135,6 +137,8 @@ export function LivePlayer({
   onModeChange,
   poster,
   onOffline,
+  chatOpen,
+  onToggleChat,
 }: {
   login: string
   /** Shown on the lock screen and in Control Center. */
@@ -143,6 +147,9 @@ export function LivePlayer({
   onModeChange: (mode: WatchMode) => void
   poster?: string
   onOffline?: () => void
+  /** Theater mode hides the page's own chat button, so the player offers one. */
+  chatOpen?: boolean
+  onToggleChat?: () => void
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -842,6 +849,11 @@ export function LivePlayer({
           {pipSupported && (
             <IconButton label="Picture-in-picture" onClick={togglePip}>
               <PictureInPicture2 className="size-5" />
+            </IconButton>
+          )}
+          {theater && onToggleChat && !fullscreen && (
+            <IconButton label={chatOpen ? 'Hide chat' : 'Show chat'} onClick={onToggleChat}>
+              {chatOpen ? <MessageSquareOff className="size-5" /> : <MessageSquare className="size-5" />}
             </IconButton>
           )}
           <IconButton
