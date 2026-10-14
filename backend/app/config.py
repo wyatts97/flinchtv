@@ -52,8 +52,9 @@ class AppConfig(BaseSettings):
     # Idle time before an inactive stream session is discarded.
     stream_session_idle_seconds: int = 90
 
-    # Live delivery as MPEG-TS from `streamlink --stdout` (services.live_stream).
-    # One streamlink process per open stream, so this caps the processes too.
+    # Live delivery as MPEG-TS: spliced at full quality (services.splice), or
+    # from `streamlink --stdout` for the 360p source (services.live_stream).
+    # One cap for both; on the streamlink path it caps the processes too.
     max_live_streams: int = 8
     # How long to wait for the first TS bytes before answering 503. streamlink
     # has to fetch an access token, the master playlist and the first segment

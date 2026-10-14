@@ -14,7 +14,7 @@ from fastapi import FastAPI
 
 from app.models import Settings
 from app.routers import stream as stream_router
-from app.services import live_stream, resolver
+from app.services import live_stream, resolver, splice
 from app.services.settings_store import ResolvedSettings
 
 TS = bytes([0x47]) + bytes(187)
@@ -48,8 +48,9 @@ def env(monkeypatch):
     """Wire the route to fakes. Returns the shared event log and a knob to
     choose what `open_stream` does."""
     log: list[str] = []
-    state: dict = {"open": "stream", "opened": []}
+    state: dict = {"open": "stream", "opened": [], "spliced": []}
     settings = ResolvedSettings(row=Settings(ad_free_source=True, twitch_device_id="dev123"))
+    state["settings"] = settings
 
     monkeypatch.setattr(stream_router, "get_session_factory", lambda: lambda: FakeSession(log))
 
@@ -80,6 +81,17 @@ def env(monkeypatch):
     monkeypatch.setattr(stream_router, "get_settings", fake_get_settings)
     monkeypatch.setattr(stream_router, "_channel_quality", fake_quality)
     monkeypatch.setattr(stream_router.live_stream, "open_stream", fake_open)
+
+    async def fake_open_spliced(login, *, poll):
+        state["spliced"].append(login)
+        mode = state["open"]
+        if mode == "offline":
+            raise splice.StreamOffline(f"{login} is offline")
+        if mode == "fail":
+            raise splice.StreamStartError("no stream bytes within 30s: boom")
+        return FakeHandle([TS * 3], log)
+
+    monkeypatch.setattr(stream_router.splice, "open_stream", fake_open_spliced)
 
     app = FastAPI()
     app.include_router(stream_router.router)
@@ -165,3 +177,79 @@ async def test_a_bad_tuner_key_is_refused_before_anything_starts(env):
 
     assert response.status_code == 403
     assert state["opened"] == []
+
+
+# ------------------------------------------------------------ full quality
+async def test_full_quality_is_spliced_rather_than_streamlinked(env):
+    client, _log, state = env
+    state["settings"].row.ad_free_source = False
+    response = await client.get("/stream/alpha.ts?key=good")
+
+    assert response.status_code == 200
+    assert response.content == TS * 3
+    assert state["spliced"] == ["alpha"]
+    assert state["opened"] == []
+
+
+async def test_a_spliced_stream_of_an_offline_channel_is_a_503(env):
+    client, _log, state = env
+    state["settings"].row.ad_free_source = False
+    state["open"] = "offline"
+    response = await client.get("/stream/alpha.ts?key=good")
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "60"
+
+
+async def test_a_spliced_stream_that_cannot_start_is_a_503(env):
+    client, _log, state = env
+    state["settings"].row.ad_free_source = False
+    state["open"] = "fail"
+    response = await client.get("/stream/alpha.ts?key=good")
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "5"
+    assert "boom" in response.json()["detail"]
+
+
+async def test_head_starts_no_spliced_stream_either(env):
+    client, _log, state = env
+    state["settings"].row.ad_free_source = False
+    response = await client.head("/stream/alpha.ts?key=good")
+
+    assert response.status_code == 200
+    assert state["spliced"] == []
+
+
+async def test_jellyfin_is_only_ever_offered_the_same_picture():
+    """The browser bridges with a smaller picture; ffmpeg cannot follow one."""
+    seen = []
+
+    async def finder(state, quality, full_quality_only=False, native_url=None):
+        seen.append(full_quality_only)
+        return []
+
+    await stream_router._same_picture_only(finder)(None, "best", False, None)
+
+    assert seen == [True]
+
+
+async def test_an_offline_resolve_ends_the_spliced_stream(monkeypatch):
+    from fastapi import HTTPException
+
+    async def offline(**kwargs):
+        raise HTTPException(status_code=503, detail="alpha is offline")
+
+    monkeypatch.setattr(stream_router.stream_session, "get_playlist", offline)
+    poll = stream_router.make_poll("alpha", "best", ResolvedSettings(row=Settings()))
+
+    with pytest.raises(splice.StreamOffline):
+        await poll()
+
+
+def test_jellyfin_holds_ad_breaks_and_waits_a_little_for_a_backup():
+    policy = stream_router.splice_policy(ResolvedSettings(row=Settings()))
+
+    assert policy.strip_ads and policy.hold
+    assert not policy.ad_free_source
+    assert policy.hold_grace == stream_router.SPLICE_HOLD_GRACE_SECONDS

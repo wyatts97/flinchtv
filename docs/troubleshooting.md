@@ -181,22 +181,24 @@ If you see drift:
   is smooth there and only the web client drifts, the cause is the demuxer above
   and not the ad handling.
 
-## The picture goes black during ad breaks
+## The picture freezes or goes black during ad breaks
 
-First check **Settings → Always use the ad-free source**. With it on, this
-should not happen at all: the stream comes from `picture-by-picture`, which is
-never ad-stitched, so there is no break to cover, nothing is ever swapped in,
-and the hold is not wired up. If you are seeing black with that setting on, the
-cause is not ad handling — look at *Nothing plays* instead.
+Jellyfin at full quality (the default) covers a break with a clean copy of the
+same picture from another Twitch player type, and holds on the stream's last
+frame, with silence, for any part of the break that has none. So a **frozen
+picture** during a break in Jellyfin is the hold, not a playback fault. Black
+filler only ever appears in the built-in player and in legacy HLS, which hold on
+a black second instead.
 
-Everything below applies only when that setting is **off**.
+With **Settings → Use Twitch's 360p source instead** on, nothing is switched or
+held at all: Jellyfin plays `picture-by-picture` through streamlink as it is. A
+black or frozen picture with that setting on is not ad handling — look at
+*Nothing plays* instead.
 
-Be aware that switching sources no longer works well. Measured across three
-channels and seven breaks: every player type offering more than 360p —
-`web`, `embed`, `popout`, `mobile_web`, `site` — is stitched at the same moment
-the native stream is, and so is `autoplay`. `picture-by-picture` is the only
-clean one, so with the ad-free source off, most breaks have nothing to switch
-to and the hold is what plays.
+`GET /api/debug/streams` lists every full-quality Jellyfin stream with its
+`holds` (seconds frozen), `rebases` (times a source was re-stamped onto the
+stream's clock) and `dropped` (segments that could not be fetched). Its session
+is the `jellyfin-ts` one in the session list below.
 
 That hold means no clean backup was found — not that ad blocking
 failed. Coverage comes from the backup search, which asks Twitch for the same

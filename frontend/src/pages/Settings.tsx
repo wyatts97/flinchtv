@@ -422,14 +422,14 @@ export default function Settings() {
           <div className="pb-3">
             <Field
               label="Live delivery"
-              hint="MPEG-TS hands Jellyfin one continuous stream from streamlink, which reloads, retries and reconnects on its own - there is no playlist for Jellyfin's player to lose its place in. Legacy HLS is the old rewritten-playlist proxy, kept only as a fallback; it is the source of the freezes and black screens this setting replaces. Changing it asks Jellyfin to refresh its guide so it picks up the new stream urls."
+              hint="MPEG-TS hands Jellyfin one continuous stream - there is no playlist for Jellyfin's player to lose its place in. At full quality JellyTTV assembles that stream itself, switching ad breaks out as it goes; with the 360p source below, streamlink plays that source as it is. Legacy HLS is the old rewritten-playlist proxy, kept only as a fallback; it is the source of the freezes and black screens this setting replaces. Changing it asks Jellyfin to refresh its guide so it picks up the new stream urls."
             >
               <Select
                 value={String(get('live_delivery') ?? 'ts')}
                 onChange={(e) => set('live_delivery', e.target.value as 'ts' | 'hls')}
               >
                 {[
-                  ['ts', 'MPEG-TS via streamlink (recommended)'],
+                  ['ts', 'MPEG-TS (recommended)'],
                   ['hls', 'Legacy HLS proxy'],
                 ].map(([value, label]) => (
                   <option key={value} value={value}>
@@ -443,8 +443,8 @@ export default function Settings() {
             checked={Boolean(get('ad_free_source'))}
             disabled={legacyHls && !get('proxy_enabled')}
             onChange={(v) => set('ad_free_source', v)}
-            label="Always use the ad-free source (360p)"
-            description="Plays every channel from Twitch's picture-by-picture player type, the only one Twitch never stitches ads into. Nothing has to be swapped in mid-break, so the stream never goes black, never freezes on a resolution change, and never shows an ad. The catch is that this player type only offers up to 360p, so it trades picture quality for an uninterrupted stream. Turn off to watch at full quality and handle breaks by switching sources instead."
+            label="Use Twitch's 360p source instead"
+            description="Off (recommended): Jellyfin plays at full quality, and an ad break is covered by a clean copy of the very same picture from another Twitch player type - the same segments, so the switch is seamless. If part of a break has no clean copy, the picture holds on its last frame with silence rather than changing size, which is the one thing Jellyfin's player cannot follow. On: every channel plays from Twitch's picture-by-picture player type through streamlink, capped at 360p, with nothing switched mid-break. Keep it as the fallback if full quality ever gives you trouble."
           />
           <Toggle
             checked={Boolean(get('proxy_enabled'))}
@@ -455,16 +455,16 @@ export default function Settings() {
           />
           <Toggle
             checked={Boolean(get('strip_ads'))}
-            disabled={!legacyHls || !get('proxy_enabled') || Boolean(get('ad_free_source'))}
+            disabled={(legacyHls && !get('proxy_enabled')) || Boolean(get('ad_free_source'))}
             onChange={(v) => set('strip_ads', v)}
             label="Block ads"
-            description="Legacy HLS only, and only when the ad-free source above is off. During a break, plays the same channel from another Twitch player type and holds on black while a clean one is found. Note that every player type offering more than 360p is now stitched at the same moment the native stream is, so a break usually means black."
+            description="Full quality only. During a break, plays the same channel from another Twitch player type kept ready in the background, and holds while a clean one is found - on a frozen frame for Jellyfin's stream, on black for legacy HLS. Off passes the ads through."
           />
           <Toggle
             checked={Boolean(get('ad_spoofing'))}
             onChange={(v) => set('ad_spoofing', v)}
             label="Report blocked ads as watched"
-            description="Applies to the built-in player and legacy HLS. Sends Twitch the ad-progress signals its player would have sent, which is what reduces anti-adblock detection. It reports ads as watched that were not. Independent of blocking — turning it off changes nothing about which ads you see."
+            description="Applies to the built-in player and to Jellyfin at full quality. Sends Twitch the ad-progress signals its player would have sent, which is what reduces anti-adblock detection. It reports ads as watched that were not. Independent of blocking — turning it off changes nothing about which ads you see."
           />
           <Toggle
             checked={Boolean(get('proxy_segments'))}

@@ -19,11 +19,12 @@ real EPG), and past broadcasts as **episodes** of a per-channel series.
 - **Live TV** — JellyTTV serves a dynamic M3U playlist and XMLTV guide. Point Jellyfin's *M3U
   Tuner* at it and every tracked channel becomes a Live TV channel showing the current title,
   category and viewer count in the guide.
-- **No ads in Jellyfin either** — every Jellyfin channel is served from `picture-by-picture`, the one Twitch
-  player type that is never ad-stitched, so a break is simply not there: no ad, no black screen,
-  no frozen picture. That player type tops out at **360p**, which is the deliberate trade. Turn
-  *Always use the ad-free source* off to watch at full quality and have breaks covered by
-  switching sources instead.
+- **No ads in Jellyfin either** — Jellyfin plays at **full quality** too. During a break JellyTTV
+  switches to a clean copy of the very same picture from another Twitch player type (the same
+  segments, byte for byte, so the switch is seamless) and hands Jellyfin one continuous stream. If
+  part of a break has no clean copy, the picture holds on its last frame with silence instead of
+  changing size, which is the one thing Jellyfin's player cannot follow. *Use Twitch's 360p source
+  instead* falls back to the old behaviour: `picture-by-picture` through streamlink, capped at 360p.
 - **VODs as episodes** — each channel becomes a Jellyfin *Series*; each broadcast becomes an
   episode with proper NFO metadata, artwork and stable `SxxExxxx` numbering. Choose per channel
   between zero-storage `.strm` links or full yt-dlp archiving with retention rules.

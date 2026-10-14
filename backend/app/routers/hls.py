@@ -30,7 +30,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.db import get_db
 from app.logging_conf import get_logger
 from app.security import require_tuner_token
-from app.services import ad_events, adblock, hls, resolver, stream_session
+from app.services import ad_events, adblock, hls, mpegts, resolver, stream_session
 from app.services import channels as channel_service
 from app.services import http as shared_http
 from app.services.http import UPSTREAM_HEADERS
@@ -563,7 +563,6 @@ async def hold_segment(login: str, seq: Annotated[int, Query(ge=0)] = 0) -> Resp
     return serve_hold(login, seq)
 
 
-_PTS_WRAP = 1 << 33
 # 90kHz ticks per hold, matching the duration the playlist declares for it.
 _HOLD_TICKS = round(stream_session.HOLD_SEGMENT_SECONDS * 90_000)
 
@@ -573,65 +572,13 @@ def _hold_bytes() -> bytes:
     return HOLD_SEGMENT_PATH.read_bytes()
 
 
-def _shift_timestamp(buf: bytearray, pos: int, ticks: int) -> None:
-    """Add `ticks` to the 33-bit PES timestamp at `pos`, keeping its marker bits."""
-    value = (
-        ((buf[pos] >> 1) & 0x07) << 30
-        | buf[pos + 1] << 22
-        | ((buf[pos + 2] >> 1) & 0x7F) << 15
-        | buf[pos + 3] << 7
-        | ((buf[pos + 4] >> 1) & 0x7F)
-    )
-    value = (value + ticks) % _PTS_WRAP
-    buf[pos] = (buf[pos] & 0xF1) | ((value >> 29) & 0x0E)
-    buf[pos + 1] = (value >> 22) & 0xFF
-    buf[pos + 2] = ((value >> 14) & 0xFE) | 0x01
-    buf[pos + 3] = (value >> 7) & 0xFF
-    buf[pos + 4] = ((value << 1) & 0xFE) | 0x01
-
-
-def retime_ts(data: bytes, ticks: int) -> bytes:
-    """Shift every PTS, DTS and PCR in an MPEG-TS buffer by `ticks` (90kHz).
-
-    What makes a run of hold segments playable. The hold is one file, so served
-    as-is every hold carried the *same* timestamps - and only the first hold of
-    a run opens a discontinuity, so to the player each later one was the
-    previous second over again. hls.js laid them on top of each other: the
-    playlist grew by a second per hold while the buffer did not, which is a
-    stall, on top of the black.
-    """
-    out = bytearray(data)
-    for pos in range(0, len(out) - 187, 188):
-        if out[pos] != 0x47:
-            continue
-        payload_start = out[pos + 1] & 0x40
-        adaptation = (out[pos + 3] >> 4) & 0x03
-        idx = pos + 4
-        if adaptation & 0x02:
-            length = out[idx]
-            if length and out[idx + 1] & 0x10:
-                # PCR base: 33 bits, then 6 reserved bits and a 9-bit extension.
-                p = idx + 2
-                base = (
-                    out[p] << 25 | out[p + 1] << 17 | out[p + 2] << 9 | out[p + 3] << 1
-                ) | (out[p + 4] >> 7)
-                base = (base + ticks) % _PTS_WRAP
-                out[p] = (base >> 25) & 0xFF
-                out[p + 1] = (base >> 17) & 0xFF
-                out[p + 2] = (base >> 9) & 0xFF
-                out[p + 3] = (base >> 1) & 0xFF
-                out[p + 4] = ((base & 1) << 7) | (out[p + 4] & 0x7F)
-            idx += 1 + length
-        if not (adaptation & 0x01) or not payload_start or idx + 19 > pos + 188:
-            continue
-        if out[idx : idx + 3] != b"\x00\x00\x01":
-            continue  # PSI (PAT/PMT), not a PES header
-        flags = (out[idx + 7] >> 6) & 0x03
-        if flags & 0x02:
-            _shift_timestamp(out, idx + 9, ticks)
-        if flags == 0x03:
-            _shift_timestamp(out, idx + 14, ticks)
-    return bytes(out)
+# Shifts every PTS, DTS and PCR in a hold by `ticks` (90kHz). What makes a run
+# of hold segments playable: the hold is one file, so served as-is every hold
+# carried the *same* timestamps - and only the first hold of a run opens a
+# discontinuity, so to the player each later one was the previous second over
+# again. hls.js laid them on top of each other: the playlist grew by a second
+# per hold while the buffer did not, which is a stall, on top of the black.
+retime_ts = mpegts.shift_timestamps
 
 
 def serve_hold(login: str, seq: int = 0) -> Response:
@@ -652,7 +599,7 @@ def serve_hold(login: str, seq: int = 0) -> Response:
     # A client pulling holds is alive even if a playlist poll runs late.
     stream_session.touch_any(login)
     return Response(
-        retime_ts(_hold_bytes(), (seq * _HOLD_TICKS) % _PTS_WRAP),
+        retime_ts(_hold_bytes(), mpegts.wrap(seq * _HOLD_TICKS)),
         media_type="video/mp2t",
         headers={"Cache-Control": "no-store"},
     )

@@ -116,13 +116,12 @@ class Settings(SQLModel, table=True):
     # (see settings_store.get_settings_row); nullable for the same migration
     # reason as the field above.
     twitch_device_id: str | None = None
-    # Serve every live stream from Twitch's `picture-by-picture` player type,
-    # which is the only one that is never ad-stitched. Nothing then has to be
-    # substituted, held or spliced during a break, so the stream never blacks
-    # out, never freezes on a mid-timeline resolution change, and never shows an
-    # ad. The cost is that this player type is capped at 360p, so it is a
-    # deliberate trade of picture quality for an uninterrupted stream.
-    ad_free_source: bool = True
+    # Serve Jellyfin from Twitch's 360p `picture-by-picture` player type through
+    # streamlink, with nothing substituted during a break. Off (the default),
+    # Jellyfin plays at full quality and an ad break is covered by a clean copy
+    # of the same picture from another player type, spliced into one continuous
+    # stream (services.splice). Kept as the fallback the setting always was.
+    ad_free_source: bool = False
     # How live channels reach Jellyfin. "ts" (the default) is one continuous
     # MPEG-TS stream produced by streamlink - see services.live_stream. "hls" is
     # the legacy rewritten-playlist proxy, kept only as a rollback. Nullable for
