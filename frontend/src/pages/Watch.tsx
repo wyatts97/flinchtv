@@ -251,6 +251,7 @@ function WatchChannel({ login }: { login: string }) {
             <LivePlayer
               key={login}
               login={login}
+              title={channel.display_name}
               mode={mode}
               onModeChange={changeMode}
               poster={channel.thumbnail_url}

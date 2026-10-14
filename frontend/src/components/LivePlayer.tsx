@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { api, watchPlaylistUrl } from '@/lib/api'
 import { PREF, readPref, writePref } from '@/lib/prefs'
+import { isIos } from '@/lib/push'
 import type { WatchMode } from '@/lib/types'
 import { useUiState } from '@/lib/uiState'
 import { cn } from '@/lib/utils'
@@ -34,6 +35,11 @@ import { cn } from '@/lib/utils'
  * `startLoad()` / `recoverMediaError()`, then a full rebuild of the source.
  * A watchdog covers the case none of those see - the clock simply stops - by
  * seeking to the live edge and, if that does not help, rebuilding.
+ *
+ * None of that recovery may outrank the viewer. A pause from anywhere - the
+ * button, the lock screen or Control Center, a headset - sticks until the
+ * viewer plays again, through every rebuild. Before this, the watchdog read a
+ * lock-screen pause as a stall and resumed it a second and a half later.
  */
 
 // Stall recovery, cheapest first. A pause/play nudge fixes most stalls and is
@@ -58,6 +64,20 @@ const AD_BREAK_GRACE_MS = 4_000
 const MAX_NETWORK_RETRIES = 6
 const CONTROLS_HIDE_MS = 3_000
 
+// iPhone and iPad: a home-screen app closed from the app switcher can keep
+// playing with nothing on screen, and the page cannot tell that apart from
+// being in the background. So on iOS the stream stops whenever the player
+// leaves the screen, picture-in-picture aside, and reloads at the live edge on
+// return. Elsewhere a background tab keeps playing, as it always has.
+const STOP_OFF_SCREEN = isIos()
+// The page is not always told it went off screen, but it stops being drawn.
+// Well past WebKit's slowest throttled frame rate (one every 10s, under thermal
+// pressure), so a hot iPad still drawing is never mistaken for a closed app.
+const OFF_SCREEN_SAMPLE_MS = 1_000
+const OFF_SCREEN_NO_FRAME_MS = 15_000
+// Returning to the app from picture-in-picture still reads as hidden for a beat.
+const PIP_EXIT_SETTLE_MS = 500
+
 // In seconds, not segment counts: Twitch declares a 6s target duration for 2s
 // segments, so "3 target durations" would put the player 18s behind live.
 // 8s keeps a few segments of cushion for a source switch at an ad break.
@@ -76,6 +96,18 @@ const PLAYLIST_POLICY = {
 }
 
 type Phase = 'loading' | 'playing' | 'buffering' | 'error'
+
+type WebkitVideo = HTMLVideoElement & {
+  webkitEnterFullscreen?: () => void
+  webkitPresentationMode?: string
+}
+
+function inPictureInPicture(video: HTMLVideoElement): boolean {
+  return (
+    document.pictureInPictureElement === video ||
+    (video as WebkitVideo).webkitPresentationMode === 'picture-in-picture'
+  )
+}
 
 /** `1080p60`, the way Twitch and every other player spell a rendition. */
 function levelLabel(level: { height?: number; bitrate?: number; attrs?: Record<string, string> }): string {
@@ -98,12 +130,15 @@ function bufferedPastHole(video: HTMLVideoElement): number | null {
 
 export function LivePlayer({
   login,
+  title,
   mode,
   onModeChange,
   poster,
   onOffline,
 }: {
   login: string
+  /** Shown on the lock screen and in Control Center. */
+  title?: string
   mode: WatchMode
   onModeChange: (mode: WatchMode) => void
   poster?: string
@@ -112,7 +147,12 @@ export function LivePlayer({
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
+  // The viewer paused, by any means. Nothing but the viewer clears it.
   const userPaused = useRef(false)
+  // The player left the screen and its source was released (see STOP_OFF_SCREEN).
+  const [offScreen, setOffScreen] = useState(() => STOP_OFF_SCREEN && document.hidden)
+  const offScreenRef = useRef(offScreen)
+  const resumeOnReturn = useRef(false)
   // Kept in a ref so a new callback identity never tears the source down.
   const onOfflineRef = useRef(onOffline)
   onOfflineRef.current = onOffline
@@ -138,6 +178,8 @@ export function LivePlayer({
   const networkRetries = useRef(0)
   useEffect(() => {
     networkRetries.current = 0
+    // Picking a source is asking to watch it.
+    userPaused.current = false
   }, [login, mode])
 
   const status = useQuery({
@@ -179,14 +221,20 @@ export function LivePlayer({
     setError(null)
     setHeight(null)
     setLevels([])
+    // Released while off screen; set up again when the player is back on it.
+    if (offScreen) return
 
     const start = () => {
+      if (disposed) return
       video.muted = readPref(PREF.muted, false)
       video.volume = readPref(PREF.volume, 1)
-      userPaused.current = false
-      video.play().catch(() => {
+      // A rebuild reloads the source; it does not overrule a pause.
+      if (userPaused.current) return
+      video.play().catch((err: unknown) => {
         // Autoplay with sound was refused; muted autoplay is always allowed.
-        if (disposed) return
+        // Any other refusal - a pause or a reload got there first - is not a
+        // cue to start playing anyway.
+        if (disposed || userPaused.current || (err as DOMException | null)?.name !== 'NotAllowedError') return
         video.muted = true
         setMuted(true)
         setNeedsUnmute(true)
@@ -296,7 +344,7 @@ export function LivePlayer({
       video.removeAttribute('src')
       video.load()
     }
-  }, [login, mode, generation, rebuild])
+  }, [login, mode, generation, rebuild, offScreen])
 
   // ------------------------------------------------------ media element state
   useEffect(() => {
@@ -307,8 +355,19 @@ export function LivePlayer({
       setPaused(false)
     }
     const onWaiting = () => setPhase((p) => (p === 'error' ? p : 'buffering'))
-    const onPause = () => setPaused(true)
-    const onPlay = () => setPaused(false)
+    const onPause = () => {
+      setPaused(true)
+      // Whatever paused it - our button, the lock screen, Control Center, a
+      // headset, the picture-in-picture window - meant it. Two pauses are not
+      // anyone's: the stall nudge, which has already resumed by the time this
+      // runs, and a source being torn down, which leaves no media behind.
+      if (video.paused && video.readyState > 0) userPaused.current = true
+    }
+    const onPlay = () => {
+      setPaused(false)
+      // Only the viewer plays a video the viewer paused (see start()).
+      userPaused.current = false
+    }
     const onResize = () => setHeight(video.videoHeight || null)
     const onVolume = () => {
       setMuted(video.muted)
@@ -327,6 +386,72 @@ export function LivePlayer({
       video.removeEventListener('play', onPlay)
       video.removeEventListener('resize', onResize)
       video.removeEventListener('volumechange', onVolume)
+    }
+  }, [])
+
+  // ------------------------------------------------------------ off screen
+  // iOS only (see STOP_OFF_SCREEN). Leaving stops the sound at once and drops
+  // the stream; React then releases the source, and setup declines to rebuild
+  // it - whatever asks, a network retry included - until the player is back.
+  useEffect(() => {
+    if (!STOP_OFF_SCREEN) return
+    const video = videoRef.current
+    if (!video) return
+    let lastFrame = performance.now()
+    let pipTimer: number | undefined
+
+    const leave = () => {
+      if (offScreenRef.current || inPictureInPicture(video)) return
+      resumeOnReturn.current = !video.paused && !userPaused.current
+      video.pause()
+      hlsRef.current?.stopLoad()
+      offScreenRef.current = true
+      setOffScreen(true)
+    }
+    const back = () => {
+      if (!offScreenRef.current || document.hidden) return
+      // Our own pause on the way out read as the viewer's; undo just that one.
+      if (resumeOnReturn.current) userPaused.current = false
+      resumeOnReturn.current = false
+      offScreenRef.current = false
+      setOffScreen(false)
+    }
+    const onVisibility = () => {
+      if (document.hidden) return leave()
+      // Frames were not expected while hidden; start counting afresh.
+      lastFrame = performance.now()
+      back()
+    }
+    const onPipChange = () => {
+      window.clearTimeout(pipTimer)
+      pipTimer = window.setTimeout(() => {
+        if (document.hidden) leave()
+      }, PIP_EXIT_SETTLE_MS)
+    }
+
+    // Covers the page that is never told it went off screen: nothing has been
+    // drawn for far longer than any throttling explains, so nobody is watching.
+    const timer = window.setInterval(() => {
+      requestAnimationFrame(() => {
+        lastFrame = performance.now()
+      })
+      if (document.hidden || performance.now() - lastFrame > OFF_SCREEN_NO_FRAME_MS) leave()
+      else back()
+    }, OFF_SCREEN_SAMPLE_MS)
+
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', leave)
+    window.addEventListener('pageshow', onVisibility)
+    video.addEventListener('leavepictureinpicture', onPipChange)
+    video.addEventListener('webkitpresentationmodechanged', onPipChange)
+    return () => {
+      window.clearInterval(timer)
+      window.clearTimeout(pipTimer)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', leave)
+      window.removeEventListener('pageshow', onVisibility)
+      video.removeEventListener('leavepictureinpicture', onPipChange)
+      video.removeEventListener('webkitpresentationmodechanged', onPipChange)
     }
   }, [])
 
@@ -414,20 +539,74 @@ export function LivePlayer({
   }, [])
 
   // ------------------------------------------------------------- actions
-  const togglePlay = useCallback(() => {
+  const play = useCallback(() => {
     const video = videoRef.current
     if (!video) return
-    if (video.paused) {
-      userPaused.current = false
-      // Resuming a live stream from a pause means rejoining at the live edge.
-      const edge = hlsRef.current?.liveSyncPosition
-      if (edge && video.currentTime < edge - 10) video.currentTime = edge
-      void video.play()
-    } else {
-      userPaused.current = true
-      video.pause()
+    userPaused.current = false
+    if (offScreenRef.current) {
+      // The source was released: setting it up again starts at the live edge.
+      resumeOnReturn.current = false
+      offScreenRef.current = false
+      setOffScreen(false)
+      return
     }
+    // Resuming a live stream from a pause means rejoining at the live edge.
+    const edge = hlsRef.current?.liveSyncPosition
+    if (edge && video.currentTime < edge - 10) video.currentTime = edge
+    void video.play().catch(() => undefined)
   }, [])
+
+  const pause = useCallback(() => {
+    userPaused.current = true
+    videoRef.current?.pause()
+  }, [])
+
+  const togglePlay = useCallback(() => {
+    if (videoRef.current?.paused) play()
+    else pause()
+  }, [play, pause])
+
+  const retry = useCallback(() => {
+    userPaused.current = false
+    rebuild()
+  }, [rebuild])
+
+  // The lock screen, Control Center and headset buttons. Without handlers the
+  // browser pauses the element itself, which onPause honours as well; with
+  // them the intent is explicit, and the lock screen names the channel.
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return
+    const session = navigator.mediaSession
+    if (typeof MediaMetadata !== 'undefined') {
+      session.metadata = new MediaMetadata({
+        title: title ?? login,
+        artist: 'JellyTTV',
+        artwork: poster ? [{ src: new URL(poster, window.location.href).href }] : [],
+      })
+    }
+    const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
+      ['play', play],
+      ['pause', pause],
+      ['stop', pause],
+    ]
+    for (const [action, handler] of handlers) {
+      try {
+        session.setActionHandler(action, handler)
+      } catch {
+        /* this browser does not offer the action */
+      }
+    }
+    return () => {
+      for (const [action] of handlers) {
+        try {
+          session.setActionHandler(action, null)
+        } catch {
+          /* never set */
+        }
+      }
+      session.metadata = null
+    }
+  }, [login, title, poster, play, pause])
 
   const toggleMute = useCallback(() => {
     const video = videoRef.current
@@ -456,7 +635,7 @@ export function LivePlayer({
 
   const toggleFullscreen = useCallback(() => {
     const container = containerRef.current
-    const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
+    const video = videoRef.current as WebkitVideo | null
     if (document.fullscreenElement) {
       void document.exitFullscreen()
     } else if (container?.requestFullscreen) {
@@ -554,7 +733,7 @@ export function LivePlayer({
       />
 
       {/* Centre state */}
-      {(phase === 'loading' || phase === 'buffering') && (
+      {(phase === 'loading' || phase === 'buffering') && !paused && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <Loader2 className="size-10 animate-spin text-white/80" aria-label="Loading" />
         </div>
@@ -565,7 +744,7 @@ export function LivePlayer({
             <p className="text-sm text-ink-200">{error}</p>
             <button
               type="button"
-              onClick={rebuild}
+              onClick={retry}
               className="inline-flex items-center gap-2 rounded-lg bg-twitch-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-twitch-500"
             >
               <RotateCw className="size-4" /> Retry
