@@ -68,9 +68,6 @@ async def run_setup(
         {
             "twitch_client_id": payload.twitch_client_id.strip(),
             "twitch_client_secret": payload.twitch_client_secret.strip(),
-            "jellyfin_url": (payload.jellyfin_url or "").rstrip("/") or None,
-            "jellyfin_api_key": payload.jellyfin_api_key or None,
-            "jellyfin_shows_library_id": payload.jellyfin_shows_library_id or None,
             "self_base_url": (payload.self_base_url or "").rstrip("/") or None,
             "public_base_url": (payload.public_base_url or "").rstrip("/") or None,
             "eventsub_enabled": payload.eventsub_enabled,

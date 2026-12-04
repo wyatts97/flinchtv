@@ -22,7 +22,6 @@ def _isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("JELLYTTV_CONFIG_DIR", str(config_dir))
     monkeypatch.setenv("JELLYTTV_MEDIA_ROOT", str(media_root))
     monkeypatch.setenv("JELLYTTV_SESSION_SECRET", "test-secret")
-    monkeypatch.setenv("JELLYTTV_REDIS_URL", "redis://127.0.0.1:6379/15")
 
     from app.config import get_config
     from app.crypto import reset_cipher_cache
@@ -34,23 +33,6 @@ def _isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     reset_cipher_cache()
     os.environ.pop("JELLYTTV_CONFIG_DIR", None)
     os.environ.pop("JELLYTTV_MEDIA_ROOT", None)
-
-
-@pytest.fixture(autouse=True)
-def _no_redis(monkeypatch: pytest.MonkeyPatch):
-    """Tests run without Redis.
-
-    `enqueue()` already treats a broker failure as "not queued", but letting it
-    actually attempt a connection costs a timeout per call. Patching `get_pool`
-    keeps that code path exercised while making it instant.
-    """
-    from app.worker import queue
-
-    async def _unavailable():
-        raise ConnectionError("redis is not available in tests")
-
-    monkeypatch.setattr(queue, "get_pool", _unavailable)
-    yield
 
 
 @pytest.fixture

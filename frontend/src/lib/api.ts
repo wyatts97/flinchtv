@@ -3,7 +3,6 @@ import type {
   ConnectionTest,
   Dashboard,
   Diagnostics,
-  JellyfinLibrary,
   Job,
   LogEntry,
   PushSubscriptionInfo,
@@ -79,20 +78,6 @@ export const api = {
     if (clientSecret) params.set('client_secret', clientSecret)
     return post<ConnectionTest>(`/api/twitch/test?${params}`)
   },
-  testJellyfin: (url?: string, apiKey?: string) => {
-    const params = new URLSearchParams()
-    if (url) params.set('url', url)
-    if (apiKey) params.set('api_key', apiKey)
-    return post<ConnectionTest>(`/api/jellyfin/test?${params}`)
-  },
-  jellyfinLibraries: (url?: string, apiKey?: string) => {
-    const params = new URLSearchParams()
-    if (url) params.set('url', url)
-    if (apiKey) params.set('api_key', apiKey)
-    return request<JellyfinLibrary[]>(`/api/jellyfin/libraries?${params}`)
-  },
-  refreshJellyfin: () => post<{ queued: boolean }>('/api/jellyfin/refresh'),
-  testNotification: () => post<ConnectionTest>('/api/notifications/test'),
   reconcileEventsub: () => post<{ queued: boolean }>('/api/eventsub/reconcile'),
   eventsubStatus: () => request<Record<string, unknown>>('/api/eventsub/status'),
 

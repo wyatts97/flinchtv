@@ -1,6 +1,6 @@
 """Secret handling.
 
-Credentials (Twitch client secret, Jellyfin API key, EventSub secret) are
+Credentials (Twitch client secret, EventSub secret) are
 encrypted at rest with a Fernet key stored beside the database, so a leaked
 `jellyttv.db` alone is not enough to impersonate the user's accounts.
 """

@@ -4,8 +4,6 @@ sqlmodel==0.0.22
 aiosqlite==0.20.0
 greenlet==3.1.1
 httpx==0.28.1
-arq==0.26.3
-redis==5.2.1
 pydantic-settings==2.7.1
 structlog==24.4.0
 argon2-cffi==23.1.0

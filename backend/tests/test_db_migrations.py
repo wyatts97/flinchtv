@@ -16,7 +16,7 @@ from app.db import get_engine, init_db, session_scope
 from app.services.settings_store import get_settings_row
 
 # The three columns that were NULL in production and 500'd /api/settings.
-DAMAGED = ("notify_on_live", "notify_title_template", "notify_body_template")
+DAMAGED = ("webpush_enabled", "notify_title_template", "notify_body_template")
 
 
 async def _seed() -> None:
@@ -31,15 +31,15 @@ async def test_new_column_is_added_with_its_default_not_null():
     engine = get_engine()
 
     async with engine.begin() as conn:
-        await conn.execute(text('ALTER TABLE "settings" DROP COLUMN "notify_on_live"'))
+        await conn.execute(text('ALTER TABLE "settings" DROP COLUMN "webpush_enabled"'))
         names = {row[1] for row in await conn.execute(text('PRAGMA table_info("settings")'))}
-        assert "notify_on_live" not in names
+        assert "webpush_enabled" not in names
 
     # Re-running startup is what a container restart does after an upgrade.
     await init_db()
 
     async with engine.begin() as conn:
-        value = (await conn.execute(text('SELECT "notify_on_live" FROM "settings"'))).scalar_one()
+        value = (await conn.execute(text('SELECT "webpush_enabled" FROM "settings"'))).scalar_one()
         assert value is not None
 
 
@@ -83,10 +83,30 @@ async def test_nullable_columns_are_left_alone():
     engine = get_engine()
 
     async with engine.begin() as conn:
-        await conn.execute(text('UPDATE "settings" SET "jellyfin_url" = NULL'))
+        await conn.execute(text('UPDATE "settings" SET "public_base_url" = NULL'))
 
     await init_db()
 
     async with engine.begin() as conn:
-        value = (await conn.execute(text('SELECT "jellyfin_url" FROM "settings"'))).scalar_one()
+        value = (await conn.execute(text('SELECT "public_base_url" FROM "settings"'))).scalar_one()
         assert value is None
+
+
+async def test_retired_jellyfin_columns_are_dropped():
+    """The Jellyfin connection was removed; its stored API key must not linger."""
+    await _seed()
+    engine = get_engine()
+
+    async with engine.begin() as conn:
+        await conn.execute(text('ALTER TABLE "settings" ADD COLUMN "jellyfin_api_key_enc" VARCHAR'))
+        await conn.execute(
+            text('ALTER TABLE "settings" ADD COLUMN "jellyfin_auto_refresh" BOOLEAN NOT NULL DEFAULT 1')
+        )
+        await conn.execute(text("UPDATE \"settings\" SET \"jellyfin_api_key_enc\" = 'secret'"))
+
+    await init_db()
+
+    async with engine.begin() as conn:
+        names = {row[1] for row in await conn.execute(text('PRAGMA table_info("settings")'))}
+    assert "jellyfin_api_key_enc" not in names
+    assert "jellyfin_auto_refresh" not in names

@@ -64,7 +64,41 @@ async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
         await _add_missing_columns(conn)
+        await _drop_retired_columns(conn)
     log.info("database ready", path=str(get_config().db_path))
+
+
+# Columns the model no longer has. Left in place they would keep stale data
+# around - the Jellyfin API key above all - and a NOT NULL one without a
+# default would break any future insert into its table.
+RETIRED_COLUMNS: dict[str, tuple[str, ...]] = {
+    "settings": (
+        "jellyfin_url",
+        "jellyfin_api_key_enc",
+        "jellyfin_shows_library_id",
+        "jellyfin_auto_refresh",
+        "notify_on_live",
+    ),
+}
+
+
+async def _drop_retired_columns(conn) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import inspect
+
+    def _present(sync_conn):  # type: ignore[no-untyped-def]
+        inspector = inspect(sync_conn)
+        tables = set(inspector.get_table_names())
+        found: list[tuple[str, str]] = []
+        for table, columns in RETIRED_COLUMNS.items():
+            if table not in tables:
+                continue
+            have = {c["name"] for c in inspector.get_columns(table)}
+            found.extend((table, column) for column in columns if column in have)
+        return found
+
+    for table, column in await conn.run_sync(_present):
+        log.info("dropping retired column", table=table, column=column)
+        await conn.execute(text(f'ALTER TABLE "{table}" DROP COLUMN "{column}"'))
 
 
 def _scalar_default(column):  # type: ignore[no-untyped-def]

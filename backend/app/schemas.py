@@ -20,9 +20,6 @@ class SetupRequest(BaseModel):
     password: str = Field(min_length=8, max_length=256)
     twitch_client_id: str
     twitch_client_secret: str
-    jellyfin_url: str | None = None
-    jellyfin_api_key: str | None = None
-    jellyfin_shows_library_id: str | None = None
     self_base_url: str | None = None
     public_base_url: str | None = None
     eventsub_enabled: bool = False
@@ -39,12 +36,6 @@ class SettingsUpdate(BaseModel):
     public_base_url: str | None = None
     self_base_url: str | None = None
 
-    jellyfin_url: str | None = None
-    jellyfin_api_key: str | None = None
-    jellyfin_shows_library_id: str | None = None
-    jellyfin_auto_refresh: bool | None = None
-
-    notify_on_live: bool | None = None
     notify_title_template: str | None = Field(default=None, max_length=200)
     notify_body_template: str | None = Field(default=None, max_length=400)
     webpush_enabled: bool | None = None
@@ -84,12 +75,6 @@ class SettingsOut(BaseModel):
     self_base_url: str
     eventsub_callback_url: str | None
 
-    jellyfin_url: str | None
-    jellyfin_api_key_set: bool
-    jellyfin_shows_library_id: str | None
-    jellyfin_auto_refresh: bool
-
-    notify_on_live: bool
     notify_title_template: str
     notify_body_template: str
     webpush_enabled: bool
@@ -265,13 +250,6 @@ class ConnectionTest(BaseModel):
     details: dict = Field(default_factory=dict)
 
 
-class JellyfinLibraryOut(BaseModel):
-    id: str
-    name: str
-    collection_type: str | None
-    locations: list[str]
-
-
 def settings_out(row: Settings, *, resolved) -> SettingsOut:  # noqa: ANN001
     base = resolved.self_base_url
     token = f"?key={row.tuner_token}" if row.tuner_token else ""
@@ -286,11 +264,6 @@ def settings_out(row: Settings, *, resolved) -> SettingsOut:  # noqa: ANN001
         public_base_url=resolved.public_base_url,
         self_base_url=base,
         eventsub_callback_url=resolved.eventsub_callback_url(),
-        jellyfin_url=row.jellyfin_url,
-        jellyfin_api_key_set=bool(row.jellyfin_api_key_enc),
-        jellyfin_shows_library_id=row.jellyfin_shows_library_id,
-        jellyfin_auto_refresh=row.jellyfin_auto_refresh,
-        notify_on_live=row.notify_on_live,
         notify_title_template=row.notify_title_template,
         notify_body_template=row.notify_body_template,
         webpush_enabled=row.webpush_enabled,

@@ -174,8 +174,6 @@ async def delete_channel(
 
     if settings.row.eventsub_enabled:
         await enqueue("reconcile_eventsub", job_id="reconcile_eventsub")
-    if settings.row.jellyfin_auto_refresh and settings.jellyfin_configured:
-        await enqueue("jellyfin_refresh", job_id="jellyfin_refresh", defer_seconds=30)
 
 
 @router.post("/{channel_id}/sync")

@@ -64,16 +64,7 @@ class Settings(SQLModel, table=True):
     eventsub_enabled: bool = False
     public_base_url: str | None = None
 
-    # Jellyfin
-    jellyfin_url: str | None = None
-    jellyfin_api_key_enc: str | None = None
-    jellyfin_shows_library_id: str | None = None
-    jellyfin_auto_refresh: bool = True
-
-    # Go-live notifications via the Streamyfin companion plugin on Jellyfin
-    # (Jellyfin's own web PWA cannot receive push at all). Independent of Web
-    # Push below; the templates are shared by both.
-    notify_on_live: bool = False
+    # Go-live notification text, used by Web Push below.
     notify_title_template: str = "{display_name} is live"
     notify_body_template: str = "{title}"
 

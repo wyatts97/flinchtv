@@ -23,7 +23,7 @@ Grab the exact URLs (including the tuner key) from **JellyTTV → Settings → A
 | Simultaneous stream limit | **Leave blank** (see below) |
 
 The URL must be reachable **from the Jellyfin server**. If Jellyfin and JellyTTV are in the same
-compose project use `http://api:8730`; otherwise use the LAN IP of the JellyTTV host. Never
+compose project use `http://jellyttv:8730`; otherwise use the LAN IP of the JellyTTV host. Never
 `localhost` — that resolves inside the Jellyfin container.
 
 Set this value in JellyTTV under **Settings → JellyTTV base URL**, because it is also baked into

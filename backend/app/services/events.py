@@ -1,70 +1,54 @@
-"""Cross-process event bus used for the UI's live activity feed (SSE).
+"""In-process event bus for the UI's live activity feed (SSE).
 
-The API container and the worker container are separate processes, so events are
-fanned out through a Redis pub/sub channel. If Redis is unavailable the helpers
-degrade to no-ops rather than breaking the request that emitted them.
+Background jobs run in the same process as the API, so events fan out through
+one asyncio queue per connected subscriber. Publishing never blocks: a
+subscriber too slow to keep up loses events rather than holding up the job
+that emitted them.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from typing import Any
 
-import redis.asyncio as redis
-
-from app.config import get_config
 from app.logging_conf import get_logger
 from app.util import iso_z, utcnow
 
 log = get_logger(__name__)
 
-CHANNEL = "jellyttv:events"
+PING_SECONDS = 15.0
+SUBSCRIBER_BUFFER = 256
 
-_client: redis.Redis | None = None
-
-
-def get_redis() -> redis.Redis:
-    global _client
-    if _client is None:
-        _client = redis.from_url(get_config().redis_url, decode_responses=True)
-    return _client
-
-
-async def close_redis() -> None:
-    global _client
-    if _client is not None:
-        await _client.aclose()
-        _client = None
+_subscribers: set[asyncio.Queue[str]] = set()
 
 
 async def publish(event_type: str, payload: dict[str, Any] | None = None) -> None:
-    message = {
-        "type": event_type,
-        "at": iso_z(utcnow()),
-        "data": payload or {},
-    }
-    try:
-        await get_redis().publish(CHANNEL, json.dumps(message, default=str))
-    except Exception as exc:  # pragma: no cover - bus is best-effort
-        log.debug("event publish failed", error=str(exc), event=event_type)
+    message = json.dumps(
+        {"type": event_type, "at": iso_z(utcnow()), "data": payload or {}},
+        default=str,
+    )
+    for queue in list(_subscribers):
+        try:
+            queue.put_nowait(message)
+        except asyncio.QueueFull:
+            log.debug("event subscriber is behind, dropping event", event=event_type)
 
 
 async def subscribe() -> AsyncIterator[str]:
-    """Yield raw JSON strings for every event published on the bus."""
-    pubsub = get_redis().pubsub()
-    await pubsub.subscribe(CHANNEL)
+    """Yield raw JSON strings for every event published on the bus.
+
+    A ping is yielded after `PING_SECONDS` of silence so the SSE connection
+    stays open through proxies.
+    """
+    queue: asyncio.Queue[str] = asyncio.Queue(maxsize=SUBSCRIBER_BUFFER)
+    _subscribers.add(queue)
     try:
         while True:
-            message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=15.0)
-            if message is None:
+            try:
+                yield await asyncio.wait_for(queue.get(), timeout=PING_SECONDS)
+            except TimeoutError:
                 yield json.dumps({"type": "ping", "at": iso_z(utcnow()), "data": {}})
-                continue
-            data = message.get("data")
-            if isinstance(data, bytes):
-                data = data.decode()
-            if data:
-                yield data
     finally:
-        await pubsub.unsubscribe(CHANNEL)
-        await pubsub.aclose()
+        _subscribers.discard(queue)

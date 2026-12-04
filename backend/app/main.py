@@ -29,9 +29,10 @@ from app.routers import (
 )
 from app.services import http as shared_http
 from app.services import stream_session
-from app.services.events import close_redis
 from app.services.settings_store import get_settings_row
-from app.worker.queue import close_pool, coalesced_job_id, enqueue
+from app.worker import queue as job_queue
+from app.worker.queue import coalesced_job_id, enqueue
+from app.worker.settings import CRON_JOBS, FUNCTIONS
 
 log = get_logger(__name__)
 cfg = get_config()
@@ -51,7 +52,8 @@ async def lifespan(app: FastAPI):
             media_root=str(cfg.media_root),
             eventsub=row.eventsub_enabled,
         )
-    # Nudge the worker so subscriptions/library state converge after a restart.
+    await job_queue.start(FUNCTIONS, CRON_JOBS)
+    # Converge subscriptions after a restart.
     await enqueue(
         "reconcile_eventsub",
         job_id=coalesced_job_id("reconcile_eventsub", window=60),
@@ -64,9 +66,8 @@ async def lifespan(app: FastAPI):
         sweeper.cancel()
         with suppress(asyncio.CancelledError):
             await sweeper
+        await job_queue.stop()
         await shared_http.aclose()
-        await close_pool()
-        await close_redis()
         await dispose_engine()
         log.info("jellyttv api stopped")
 
@@ -74,7 +75,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="JellyTTV",
     version=__version__,
-    description="Bridge Twitch livestreams and VODs into Jellyfin.",
+    description="Watch and archive Twitch livestreams and VODs.",
     lifespan=lifespan,
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",

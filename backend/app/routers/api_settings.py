@@ -2,17 +2,16 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.crypto import random_token
 from app.db import get_db
 from app.logging_conf import get_logger
-from app.schemas import ConnectionTest, JellyfinLibraryOut, SettingsOut, SettingsUpdate, settings_out
+from app.schemas import ConnectionTest, SettingsOut, SettingsUpdate, settings_out
 from app.security import AdminUser
 from app.services import eventsub as eventsub_service
-from app.services import notifications, resolver, stream_session
-from app.services.jellyfin import JellyfinClient, JellyfinError
+from app.services import resolver, stream_session
 from app.services.settings_store import get_settings, get_settings_row, update_settings
 from app.services.twitch import TwitchClient, TwitchError
 from app.worker.queue import coalesced_job_id, enqueue
@@ -43,7 +42,6 @@ async def write_settings(
         before.row.strip_ads,
         before.row.default_quality,
     )
-    previous_live_url_shape = (before.row.live_delivery, before.row.ad_free_source)
 
     values = payload.model_dump(exclude_unset=True)
     # `eventsub_enabled` and empty-string clears must survive the None filter in
@@ -86,16 +84,6 @@ async def write_settings(
             "stream settings changed; dropped resolver cache and sessions",
             player_type=settings.row.twitch_player_type,
         )
-
-    # Jellyfin keeps each tuner channel's url in memory and only re-reads the
-    # M3U when channels are reloaded, so a delivery change would not take effect
-    # until the next scheduled refresh. Ask for one now.
-    if previous_live_url_shape != (settings.row.live_delivery, settings.row.ad_free_source):
-        await enqueue(
-            "jellyfin_refresh_guide",
-            job_id=coalesced_job_id("jellyfin_refresh_guide", window=30),
-        )
-        log.info("live delivery changed; refreshing jellyfin guide", delivery=settings.row.live_delivery)
 
     # Base url or token changes invalidate every .strm file we wrote.
     if {"self_base_url", "public_base_url"} & values.keys():
@@ -140,87 +128,6 @@ async def test_twitch(
         message="Twitch credentials are valid",
         details={"client_id": info.get("client_id"), "expires_in": info.get("expires_in")},
     )
-
-
-@router.post("/jellyfin/test", response_model=ConnectionTest)
-async def test_jellyfin(
-    _user: AdminUser,
-    session: Annotated[AsyncSession, Depends(get_db)],
-    url: str | None = None,
-    api_key: str | None = None,
-) -> ConnectionTest:
-    settings = await get_settings(session)
-    base = (url or settings.row.jellyfin_url or "").rstrip("/")
-    key = api_key or settings.jellyfin_api_key
-    if not base or not key:
-        return ConnectionTest(ok=False, message="Jellyfin url and API key are required")
-    try:
-        async with JellyfinClient(base, key) as client:
-            info = await client.system_info()
-    except JellyfinError as exc:
-        return ConnectionTest(ok=False, message=str(exc))
-    return ConnectionTest(
-        ok=True,
-        message=f"Connected to {info.get('ServerName', 'Jellyfin')}",
-        details={"version": info.get("Version"), "id": info.get("Id")},
-    )
-
-
-@router.get("/jellyfin/libraries", response_model=list[JellyfinLibraryOut])
-async def jellyfin_libraries(
-    _user: AdminUser,
-    session: Annotated[AsyncSession, Depends(get_db)],
-    url: str | None = None,
-    api_key: str | None = None,
-) -> list[JellyfinLibraryOut]:
-    settings = await get_settings(session)
-    base = (url or settings.row.jellyfin_url or "").rstrip("/")
-    key = api_key or settings.jellyfin_api_key
-    if not base or not key:
-        raise HTTPException(status_code=400, detail="Jellyfin url and API key are required")
-    try:
-        async with JellyfinClient(base, key) as client:
-            libraries = await client.libraries()
-    except JellyfinError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return [
-        JellyfinLibraryOut(
-            id=lib.id, name=lib.name, collection_type=lib.collection_type, locations=lib.locations
-        )
-        for lib in libraries
-    ]
-
-
-@router.post("/notifications/test", response_model=ConnectionTest)
-async def test_notification(
-    _user: AdminUser,
-    session: Annotated[AsyncSession, Depends(get_db)],
-) -> ConnectionTest:
-    """Send a test push through the Streamyfin plugin."""
-    settings = await get_settings(session)
-    try:
-        await notifications.send(
-            settings,
-            "JellyTTV test",
-            "Go-live notifications are working.",
-        )
-    except notifications.PluginMissing as exc:
-        return ConnectionTest(
-            ok=False,
-            message=(
-                f"{exc}. Install the Streamyfin companion plugin on your Jellyfin "
-                "server to receive push notifications."
-            ),
-        )
-    except notifications.NotificationError as exc:
-        return ConnectionTest(ok=False, message=str(exc))
-    return ConnectionTest(ok=True, message="Test notification sent")
-
-
-@router.post("/jellyfin/refresh")
-async def trigger_jellyfin_refresh(_user: AdminUser) -> dict:
-    job_id = await enqueue("jellyfin_refresh", job_id="jellyfin_refresh")
-    return {"queued": job_id is not None}
 
 
 @router.post("/eventsub/reconcile")

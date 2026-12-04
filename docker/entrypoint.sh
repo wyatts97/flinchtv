@@ -22,9 +22,6 @@ case "$1" in
   api)
     CMD="python -m uvicorn app.main:app --host 0.0.0.0 --port ${JELLYTTV_PORT:-8730} --proxy-headers --forwarded-allow-ips=*"
     ;;
-  worker)
-    CMD="python -m arq app.worker.settings.WorkerSettings"
-    ;;
   *)
     CMD="$*"
     ;;

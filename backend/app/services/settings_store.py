@@ -20,7 +20,6 @@ from app.util import utcnow
 SECRET_FIELDS = {
     "twitch_client_secret": "twitch_client_secret_enc",
     "twitch_user_token": "twitch_user_token_enc",
-    "jellyfin_api_key": "jellyfin_api_key_enc",
     "eventsub_secret": "eventsub_secret_enc",
 }
 
@@ -42,10 +41,6 @@ class ResolvedSettings:
     @property
     def twitch_user_token(self) -> str | None:
         return decrypt(self.row.twitch_user_token_enc)
-
-    @property
-    def jellyfin_api_key(self) -> str | None:
-        return decrypt(self.row.jellyfin_api_key_enc)
 
     @property
     def eventsub_secret(self) -> str | None:
@@ -93,10 +88,6 @@ class ResolvedSettings:
     @property
     def twitch_configured(self) -> bool:
         return bool(self.twitch_client_id and self.twitch_client_secret)
-
-    @property
-    def jellyfin_configured(self) -> bool:
-        return bool(self.row.jellyfin_url and self.jellyfin_api_key)
 
     @property
     def eventsub_possible(self) -> bool:

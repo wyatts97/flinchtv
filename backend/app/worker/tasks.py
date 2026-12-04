@@ -7,7 +7,6 @@ ids rather than objects, re-read state from the database, and are idempotent.
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -32,38 +31,13 @@ from app.services import channels as channel_service
 from app.services import events as event_bus
 from app.services import eventsub as eventsub_service
 from app.services import library, notifications, vods
-from app.services.jellyfin import JellyfinClient, JellyfinError
 from app.services.settings_store import get_settings
 from app.util import utcnow
-from app.worker.queue import coalesced_job_id, enqueue
+from app.worker.queue import enqueue
 
 log = get_logger(__name__)
 
 _download_semaphore: asyncio.Semaphore | None = None
-
-# Jellyfin queues its guide refresh with `CancelIfRunningAndQueue`, so asking for
-# one while an import is still running cancels that import and starts over. Under
-# a burst of EventSub deliveries that would keep the guide perpetually mid-refresh
-# and never finish one, so refreshes are spaced out. A request that arrives inside
-# the window is deferred rather than dropped: the state change that prompted it
-# still has to reach the guide.
-FORCED_GUIDE_REFRESH_MIN_INTERVAL = 180.0
-_last_forced_guide_refresh = float("-inf")
-
-
-def _claim_forced_guide_refresh() -> float:
-    """Take the rate-limit budget for a guide refresh.
-
-    Returns 0.0 when the budget was claimed, otherwise the seconds still to wait.
-    """
-    global _last_forced_guide_refresh
-    now = time.monotonic()
-    elapsed = now - _last_forced_guide_refresh
-    if elapsed < FORCED_GUIDE_REFRESH_MIN_INTERVAL:
-        return FORCED_GUIDE_REFRESH_MIN_INTERVAL - elapsed
-    _last_forced_guide_refresh = now
-    return 0.0
-
 
 def _semaphore() -> asyncio.Semaphore:
     global _download_semaphore
@@ -175,7 +149,7 @@ async def _enqueue_live_notification(channel_id: int, stream_id: str | None) -> 
 
     EventSub and the two-minute polling fallback both detect the same go-live,
     so the job id is keyed on the Twitch stream id: whichever path gets there
-    first wins and the other is dropped by arq.
+    first wins and the other is dropped by the queue.
     """
     key = stream_id or f"channel-{channel_id}"
     await enqueue("notify_live", channel_id, job_id=f"notify_live:{key}", defer_seconds=5)
@@ -187,17 +161,11 @@ async def notify_live(ctx: dict[str, Any], channel_id: int) -> dict[str, Any]:
         channel = await session.get(Channel, channel_id)
         if channel is None or not channel.is_live:
             return {"sent": False, "reason": "not live"}
-        if not settings.row.notify_on_live and not settings.row.webpush_enabled:
+        if not settings.row.webpush_enabled:
             return {"sent": False, "reason": "disabled"}
         if not channel.notify_enabled:
             return {"sent": False, "reason": "muted"}
-        try:
-            sent = await notifications.notify_live(settings, channel, session)
-        except notifications.NotificationError as exc:
-            log.warning(
-                "go-live notification failed", login=channel.twitch_login, error=str(exc)
-            )
-            return {"sent": False, "reason": str(exc)}
+        sent = await notifications.notify_live(settings, channel, session)
     return {"sent": sent, "login": channel.twitch_login}
 
 
@@ -237,11 +205,6 @@ async def poll_live(ctx: dict[str, Any]) -> dict[str, bool]:
                 )
     if changed:
         await event_bus.publish("channels.changed", {})
-        await enqueue(
-            "jellyfin_refresh_guide",
-            job_id=coalesced_job_id("jellyfin_refresh_guide"),
-            defer_seconds=5,
-        )
     return changed
 
 
@@ -258,11 +221,6 @@ async def handle_stream_online(ctx: dict[str, Any], channel_id: int) -> None:
         stream_id = await _current_stream_id(session, channel_id)
 
     await event_bus.publish("channels.changed", {})
-    await enqueue(
-        "jellyfin_refresh_guide",
-        job_id=coalesced_job_id("jellyfin_refresh_guide"),
-        defer_seconds=5,
-    )
     if went_live:
         await _enqueue_live_notification(channel_id, stream_id)
 
@@ -275,11 +233,6 @@ async def handle_stream_offline(ctx: dict[str, Any], channel_id: int) -> None:
         await channel_service.mark_offline(session, channel)
         mode = channel.vod_mode
     await event_bus.publish("channels.changed", {})
-    await enqueue(
-        "jellyfin_refresh_guide",
-        job_id=coalesced_job_id("jellyfin_refresh_guide"),
-        defer_seconds=5,
-    )
     if mode is not VodMode.off:
         await enqueue(
             "sync_vods", channel_id, job_id=f"sync_vods:{channel_id}:offline", defer_seconds=900
@@ -402,19 +355,12 @@ async def publish_channel(ctx: dict[str, Any], channel_id: int) -> dict[str, Any
                     tuner_token=settings.row.tuner_token,
                     http=client,
                 )
-            auto_refresh = settings.row.jellyfin_auto_refresh and settings.jellyfin_configured
         job.message = f"episodes={stats.episodes_written} removed={stats.files_removed}"
 
     await event_bus.publish(
         "library.published",
         {"channel_id": channel_id, **library.build_publish_report(stats)},
     )
-    if auto_refresh:
-        await enqueue(
-            "jellyfin_refresh",
-            job_id=coalesced_job_id("jellyfin_refresh", window=60),
-            defer_seconds=60,
-        )
     return library.build_publish_report(stats)
 
 
@@ -434,74 +380,6 @@ async def publish_all(ctx: dict[str, Any]) -> int:
     for channel_id in ids:
         await enqueue("publish_channel", channel_id, job_id=f"publish:{channel_id}")
     return len(ids)
-
-
-async def jellyfin_refresh(ctx: dict[str, Any]) -> dict[str, Any]:
-    async with job_record("jellyfin_refresh") as job:
-        async with session_scope() as session:
-            settings = await get_settings(session)
-            if not settings.jellyfin_configured:
-                job.message = "Jellyfin is not configured"
-                return {"skipped": True}
-            base = settings.row.jellyfin_url or ""
-            key = settings.jellyfin_api_key or ""
-            library_id = settings.row.jellyfin_shows_library_id
-        try:
-            async with JellyfinClient(base, key) as client:
-                scope = await client.refresh(library_id=library_id)
-        except JellyfinError as exc:
-            job.message = str(exc)
-            raise
-        job.message = f"refreshed ({scope})"
-    await event_bus.publish("jellyfin.refreshed", {"scope": scope})
-    return {"scope": scope}
-
-
-async def jellyfin_refresh_guide(ctx: dict[str, Any]) -> dict[str, Any]:
-    """Make Jellyfin's Live TV guide reflect current live/offline state.
-
-    Triggering Jellyfin's "Refresh Guide" task is on its own not enough: Jellyfin
-    caches the downloaded XMLTV on disk for an hour, keyed by the listings
-    provider's id, so a refresh inside that hour re-parses the stale copy no
-    matter what cache headers we send. Saving the provider is what clears that
-    cache and queues the refresh - see `JellyfinClient.refresh_guide_now`.
-    """
-    async with job_record("jellyfin_refresh_guide") as job:
-        async with session_scope() as session:
-            settings = await get_settings(session)
-            if not settings.jellyfin_configured:
-                job.message = "Jellyfin is not configured"
-                return {"skipped": True}
-            base = settings.row.jellyfin_url or ""
-            key = settings.jellyfin_api_key or ""
-            guide_url = f"{settings.self_base_url}/tuner/guide.xml"
-
-        wait = _claim_forced_guide_refresh()
-        if wait > 0:
-            # Defer rather than drop, so the state change that prompted this
-            # still reaches the guide. Coalesced so a burst of deliveries
-            # collapses onto one retry instead of queueing a dozen.
-            retry_in = int(wait) + 1
-            await enqueue(
-                "jellyfin_refresh_guide",
-                job_id=coalesced_job_id("jellyfin_refresh_guide:retry"),
-                defer_seconds=retry_in,
-            )
-            job.message = f"deferred {retry_in}s, refreshed too recently"
-            return {"deferred": retry_in}
-
-        try:
-            async with JellyfinClient(base, key) as client:
-                refreshed = await client.refresh_guide_now(guide_url)
-        except JellyfinError as exc:
-            job.message = str(exc)
-            raise
-        if not refreshed:
-            job.message = "no XMLTV guide provider is configured in Jellyfin"
-            return {"skipped": True}
-        job.message = "guide refresh triggered"
-    await event_bus.publish("jellyfin.guide_refreshed", {})
-    return {"ok": True}
 
 
 # ------------------------------------------------------------------- maintenance

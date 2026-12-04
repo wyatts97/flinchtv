@@ -27,11 +27,6 @@ export interface Settings {
   public_base_url: string
   self_base_url: string
   eventsub_callback_url: string | null
-  jellyfin_url: string | null
-  jellyfin_api_key_set: boolean
-  jellyfin_shows_library_id: string | null
-  jellyfin_auto_refresh: boolean
-  notify_on_live: boolean
   notify_title_template: string
   notify_body_template: string
   direct_playback: boolean
@@ -160,20 +155,13 @@ export interface Dashboard {
     by_status: Record<string, number>
     healthy: boolean
   }
-  setup: { twitch: boolean; jellyfin: boolean }
+  setup: { twitch: boolean }
 }
 
 export interface ConnectionTest {
   ok: boolean
   message: string
   details: Record<string, unknown>
-}
-
-export interface JellyfinLibrary {
-  id: string
-  name: string
-  collection_type: string | null
-  locations: string[]
 }
 
 export interface Diagnostics {

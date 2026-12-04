@@ -18,7 +18,7 @@ def configure_logging(level: str = "INFO", fmt: str = "console") -> None:
         stream=sys.stdout,
         level=getattr(logging, level.upper(), logging.INFO),
     )
-    for noisy in ("httpx", "httpcore", "aiosqlite", "arq.connections"):
+    for noisy in ("httpx", "httpcore", "aiosqlite"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
     renderer: structlog.types.Processor = (

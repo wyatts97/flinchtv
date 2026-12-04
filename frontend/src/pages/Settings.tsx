@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Bell, KeyRound, RefreshCw, RotateCcw, Save, Zap } from 'lucide-react'
+import { AlertTriangle, KeyRound, RotateCcw, Save, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, ApiError, VOD_MODE_LABELS } from '@/lib/api'
-import type { JellyfinLibrary, Settings as SettingsData, VodMode } from '@/lib/types'
+import type { Settings as SettingsData, VodMode } from '@/lib/types'
 import {
   Badge,
   Button,
@@ -28,7 +28,6 @@ export default function Settings() {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<Draft>({})
   const [secrets, setSecrets] = useState<Record<string, string>>({})
-  const [libraries, setLibraries] = useState<JellyfinLibrary[]>([])
 
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
   const diagnostics = useQuery({ queryKey: ['diagnostics'], queryFn: api.diagnostics })
@@ -64,31 +63,9 @@ export default function Settings() {
     onError: (error: ApiError) => toast.error(error.message),
   })
 
-  const testJellyfin = useMutation({
-    mutationFn: async () => {
-      const result = await api.testJellyfin()
-      if (result.ok) setLibraries(await api.jellyfinLibraries())
-      return result
-    },
-    onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),
-    onError: (error: ApiError) => toast.error(error.message),
-  })
-
-  const refreshJellyfin = useMutation({
-    mutationFn: api.refreshJellyfin,
-    onSuccess: () => toast.success('Library scan requested'),
-    onError: (error: ApiError) => toast.error(error.message),
-  })
-
   const reconcile = useMutation({
     mutationFn: api.reconcileEventsub,
     onSuccess: () => toast.success('EventSub reconcile queued'),
-    onError: (error: ApiError) => toast.error(error.message),
-  })
-
-  const testNotify = useMutation({
-    mutationFn: api.testNotification,
-    onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),
     onError: (error: ApiError) => toast.error(error.message),
   })
 
@@ -215,73 +192,6 @@ export default function Settings() {
         </CardBody>
       </Card>
 
-      {/* -------------------------------------------------------- Jellyfin */}
-      <Card id="jellyfin">
-        <CardHeader
-          title="Jellyfin"
-          description="Used to trigger library scans after JellyTTV writes new episodes."
-          action={
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={() => testJellyfin.mutate()} loading={testJellyfin.isPending}>
-                Test
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => refreshJellyfin.mutate()}
-                loading={refreshJellyfin.isPending}
-              >
-                <RefreshCw className="size-3.5" /> Scan now
-              </Button>
-            </div>
-          }
-        />
-        <CardBody className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Jellyfin URL">
-              <Input
-                placeholder="http://jellyfin:8096"
-                value={String(get('jellyfin_url') ?? '')}
-                onChange={(e) => set('jellyfin_url', e.target.value)}
-              />
-            </Field>
-            <Field
-              label="API key"
-              hint={current.jellyfin_api_key_set ? 'Stored — leave blank to keep it.' : 'Not set.'}
-            >
-              <Input
-                type="password"
-                placeholder={current.jellyfin_api_key_set ? '••••••••' : ''}
-                value={secrets.jellyfin_api_key ?? ''}
-                onChange={(e) => setSecret('jellyfin_api_key', e.target.value)}
-              />
-            </Field>
-          </div>
-          {libraries.length > 0 && (
-            <Field label="Shows library" hint="Refreshing one library is much cheaper than a full scan.">
-              <Select
-                value={String(get('jellyfin_shows_library_id') ?? '')}
-                onChange={(e) => set('jellyfin_shows_library_id', e.target.value)}
-              >
-                <option value="">Full library scan</option>
-                {libraries.map((lib) => (
-                  <option key={lib.id} value={lib.id}>
-                    {lib.name}
-                    {lib.collection_type ? ` (${lib.collection_type})` : ''}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          )}
-          <Toggle
-            checked={Boolean(get('jellyfin_auto_refresh'))}
-            onChange={(v) => set('jellyfin_auto_refresh', v)}
-            label="Refresh Jellyfin automatically"
-            description="Debounced by 60 seconds after a library write."
-          />
-        </CardBody>
-      </Card>
-
       {/* ------------------------------------------------- URLs / EventSub */}
       <Card id="urls">
         <CardHeader
@@ -352,25 +262,6 @@ export default function Settings() {
             description="Delivered by this app (install it to your home screen for the best experience). Tapping a notification opens the stream in the built-in player."
           />
           <PushDevices />
-          <div className="flex items-start justify-between gap-4 border-t border-ink-700/70 pt-3">
-            <div className="min-w-0 flex-1">
-              <Toggle
-                checked={Boolean(get('notify_on_live'))}
-                onChange={(v) => set('notify_on_live', v)}
-                label="Also send through Jellyfin (Streamyfin plugin)"
-                description="For people who watch in a Streamyfin client. Needs the Streamyfin companion plugin on your Jellyfin server; independent of the notifications above."
-              />
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              className="mt-2 shrink-0"
-              onClick={() => testNotify.mutate()}
-              loading={testNotify.isPending}
-            >
-              <Bell className="size-3.5" /> Test Jellyfin
-            </Button>
-          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label="Title"
@@ -660,7 +551,6 @@ export default function Settings() {
 const SECTIONS = [
   { id: 'jellyfin-urls', label: 'Add to Jellyfin' },
   { id: 'twitch', label: 'Twitch' },
-  { id: 'jellyfin', label: 'Jellyfin' },
   { id: 'urls', label: 'URLs & go-live' },
   { id: 'notifications', label: 'Notifications' },
   { id: 'player', label: 'Built-in player' },

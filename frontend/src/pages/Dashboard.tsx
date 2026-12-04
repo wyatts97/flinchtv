@@ -168,8 +168,6 @@ export default function Dashboard() {
 function SetupWarnings({ data }: { data: DashboardData }) {
   const warnings: string[] = []
   if (!data.setup.twitch) warnings.push('Twitch credentials are missing — nothing can be tracked.')
-  if (!data.setup.jellyfin)
-    warnings.push('Jellyfin is not connected — library scans must be triggered manually.')
   if (data.eventsub.enabled && !data.eventsub.healthy && data.eventsub.total > 0)
     warnings.push('Some EventSub subscriptions are unhealthy — check Settings → EventSub.')
   if (data.eventsub.enabled && !data.eventsub.possible)

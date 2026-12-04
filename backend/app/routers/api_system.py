@@ -148,7 +148,6 @@ async def dashboard(
         },
         "setup": {
             "twitch": settings.twitch_configured,
-            "jellyfin": settings.jellyfin_configured,
         },
     }
 

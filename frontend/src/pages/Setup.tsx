@@ -11,14 +11,13 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/api'
-import type { ConnectionTest, JellyfinLibrary } from '@/lib/types'
-import { Badge, Button, Card, CardBody, CopyRow, Field, Input, Select, Toggle } from '@/components/ui'
+import type { ConnectionTest } from '@/lib/types'
+import { Badge, Button, Card, CardBody, CopyRow, Field, Input, Toggle } from '@/components/ui'
 import { cn } from '@/lib/utils'
 
 const STEPS = [
   'Admin account',
   'Twitch app',
-  'Jellyfin',
   'URLs & EventSub',
   'Finish',
 ] as const
@@ -36,12 +35,6 @@ export default function Setup() {
   const [clientSecret, setClientSecret] = useState('')
   const [twitchTest, setTwitchTest] = useState<ConnectionTest | null>(null)
 
-  const [jellyfinUrl, setJellyfinUrl] = useState('')
-  const [jellyfinKey, setJellyfinKey] = useState('')
-  const [jellyfinTest, setJellyfinTest] = useState<ConnectionTest | null>(null)
-  const [libraries, setLibraries] = useState<JellyfinLibrary[]>([])
-  const [libraryId, setLibraryId] = useState('')
-
   const [selfBaseUrl, setSelfBaseUrl] = useState(window.location.origin)
   const [publicBaseUrl, setPublicBaseUrl] = useState('')
   const [eventsubEnabled, setEventsubEnabled] = useState(false)
@@ -55,24 +48,6 @@ export default function Setup() {
     onError: (error: ApiError) => toast.error(error.message),
   })
 
-  const testJellyfin = useMutation({
-    mutationFn: async () => {
-      const result = await api.testJellyfin(jellyfinUrl, jellyfinKey)
-      if (result.ok) {
-        const libs = await api.jellyfinLibraries(jellyfinUrl, jellyfinKey)
-        setLibraries(libs)
-        const shows = libs.find((l) => l.collection_type === 'tvshows')
-        if (shows) setLibraryId(shows.id)
-      }
-      return result
-    },
-    onSuccess: (result) => {
-      setJellyfinTest(result)
-      result.ok ? toast.success(result.message) : toast.error(result.message)
-    },
-    onError: (error: ApiError) => toast.error(error.message),
-  })
-
   const submit = useMutation({
     mutationFn: () =>
       api.setup({
@@ -80,9 +55,6 @@ export default function Setup() {
         password,
         twitch_client_id: clientId,
         twitch_client_secret: clientSecret,
-        jellyfin_url: jellyfinUrl || null,
-        jellyfin_api_key: jellyfinKey || null,
-        jellyfin_shows_library_id: libraryId || null,
         self_base_url: selfBaseUrl || null,
         public_base_url: publicBaseUrl || null,
         eventsub_enabled: eventsubEnabled,
@@ -105,8 +77,6 @@ export default function Setup() {
         return Boolean(clientId && clientSecret)
       case 2:
         return true
-      case 3:
-        return true
       default:
         return true
     }
@@ -123,7 +93,7 @@ export default function Setup() {
         <div>
           <h1 className="text-xl font-semibold text-white">Set up JellyTTV</h1>
           <p className="mt-1 text-sm text-ink-400">
-            Five steps to get Twitch channels showing up inside Jellyfin.
+            Four steps to start tracking Twitch channels.
           </p>
         </div>
       </header>
@@ -153,7 +123,7 @@ export default function Setup() {
             <>
               <StepIntro
                 title="Create your admin account"
-                body="This is the only account for the JellyTTV dashboard. It is separate from your Jellyfin login."
+                body="This is the only account for the JellyTTV dashboard."
               />
               <Field label="Username">
                 <Input value={username} onChange={(e) => setUsername(e.target.value)} />
@@ -224,70 +194,6 @@ export default function Setup() {
           {step === 2 && (
             <>
               <StepIntro
-                title="Connect Jellyfin"
-                body={
-                  <>
-                    Create an API key in Jellyfin under{' '}
-                    <strong>Dashboard → API Keys</strong>. This is optional — without it JellyTTV
-                    still writes the library, you just have to trigger scans yourself.
-                  </>
-                }
-              />
-              <Field label="Jellyfin URL" hint="As reachable from this container, e.g. http://jellyfin:8096">
-                <Input
-                  value={jellyfinUrl}
-                  placeholder="http://jellyfin:8096"
-                  onChange={(e) => setJellyfinUrl(e.target.value)}
-                />
-              </Field>
-              <Field label="API key">
-                <Input
-                  type="password"
-                  value={jellyfinKey}
-                  onChange={(e) => setJellyfinKey(e.target.value)}
-                />
-              </Field>
-              <div className="flex items-center gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() => testJellyfin.mutate()}
-                  loading={testJellyfin.isPending}
-                  disabled={!jellyfinUrl || !jellyfinKey}
-                >
-                  Test connection
-                </Button>
-                {jellyfinTest && (
-                  <Badge tone={jellyfinTest.ok ? 'success' : 'danger'}>{jellyfinTest.message}</Badge>
-                )}
-              </div>
-              {libraries.length > 0 && (
-                <Field
-                  label="Shows library to refresh"
-                  hint="Pick the library whose folder is mounted at the media path below."
-                >
-                  <Select value={libraryId} onChange={(e) => setLibraryId(e.target.value)}>
-                    <option value="">Full library scan</option>
-                    {libraries.map((lib) => (
-                      <option key={lib.id} value={lib.id}>
-                        {lib.name}
-                        {lib.collection_type ? ` (${lib.collection_type})` : ''}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              )}
-              <Callout tone="warning">
-                In the Jellyfin library settings for this folder, enable the{' '}
-                <strong>NFO metadata reader</strong> and disable every internet metadata provider.
-                Otherwise Jellyfin will try to match your Twitch channels against TVDB/TMDB and
-                overwrite the metadata JellyTTV writes.
-              </Callout>
-            </>
-          )}
-
-          {step === 3 && (
-            <>
-              <StepIntro
                 title="URLs and go-live detection"
                 body="Jellyfin needs to reach JellyTTV to play streams, and Twitch needs to reach it for instant go-live webhooks."
               />
@@ -331,7 +237,7 @@ export default function Setup() {
             </>
           )}
 
-          {step === 4 && (
+          {step === 3 && (
             <>
               <StepIntro
                 title="Add the tuner to Jellyfin"

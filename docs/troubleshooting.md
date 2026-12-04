@@ -4,7 +4,7 @@ Start with **Settings → Diagnostics** in the UI — it shows binary versions, 
 is writable, free disk space and EventSub health. Then **Activity** shows every job and its result.
 
 ```bash
-docker compose logs -f api worker
+docker compose logs -f jellyttv
 ```
 
 ---
@@ -20,7 +20,7 @@ docker compose logs -f api worker
      Settings.
 2. Check the URL is reachable **from the Jellyfin container**, not just your browser:
    ```bash
-   docker compose exec jellyfin curl -sI "http://api:8730/api/health"
+   docker compose exec jellyfin curl -sI "http://jellyttv:8730/api/health"
    ```
    `localhost` in the tuner URL is the single most common mistake.
 3. Re-save the tuner in Jellyfin to force a channel refresh.
@@ -42,7 +42,7 @@ curl -s -o /dev/null -w "%{http_code}\n" "http://localhost:8730/stream/SOMELOGIN
 To test streamlink directly, run the same kind of command JellyTTV runs:
 
 ```bash
-docker compose exec api streamlink --stdout \
+docker compose exec jellyttv streamlink --stdout \
   --twitch-access-token-param playerType=picture-by-picture \
   https://www.twitch.tv/SOMELOGIN best | head -c 1000000 | wc -c
 ```
@@ -237,39 +237,15 @@ upstream and so avoids the question entirely.
 
 ## The guide is stale — live/offline changes take ages to appear
 
-Jellyfin caches the downloaded XMLTV file on disk for **one hour**, at
-`<cache>/xmltv/<listings-provider-id>.xml`, keyed by the provider's id and expired
-purely by file age. No `Cache-Control` header we send affects it, and running
-Jellyfin's own "Refresh Guide" task inside that hour just re-parses the stale
-copy. That, on its own, is a guide that is up to an hour behind at an arbitrary
-phase.
+JellyTTV no longer connects to Jellyfin, so it cannot ask Jellyfin to refresh its
+guide. Jellyfin caches the downloaded XMLTV file on disk for **one hour** and
+re-reads it on its own "Refresh Guide" schedule, so a channel going live or
+offline can take up to an hour to show in Jellyfin's guide. The built-in player
+and dashboard are not affected.
 
-JellyTTV gets past it by **saving the XMLTV listings provider**, unchanged and
-under its own id. Jellyfin 12.0's `SaveListingProvider` deletes that provider's
-cached `.xml` and queues the guide refresh itself, so one request does both
-halves — see `JellyfinClient.refresh_guide_now`. Nothing is created or deleted,
-so channel mappings, enabled tuners and channel ids all survive.
-
-It is rate-limited to once every few minutes. Jellyfin queues the refresh with
-`CancelIfRunningAndQueue`, so asking again while an import is still running
-cancels that import and starts over; under a burst of go-live events the guide
-would otherwise never finish refreshing. A request that arrives inside the window
-is deferred, not dropped.
-
-If the guide still looks stale:
-
-- Check `GET /api/jobs` for `jellyfin_refresh_guide`. `no XMLTV guide provider is
-  configured in Jellyfin` means no listings provider matches `self_base_url` +
-  `/tuner/guide.xml` — make sure **Base URL for Jellyfin** matches the URL you
-  actually entered as the XMLTV provider in Jellyfin. `deferred Ns, refreshed too
-  recently` is the rate limit doing its job and will land shortly.
-- `could not reach Jellyfin` / `rejected the API key` means the API key is not an
-  admin key; saving a listings provider requires elevation.
 - Offline channels deliberately have **no programmes at all**, so Jellyfin's
   "On Now" cannot show them; they still appear under Channels. A blank guide row
-  for a channel that is not streaming is working as intended. If you do see
-  "Offline" cards in On Now, Jellyfin is serving guide data from before this
-  behaviour changed - force a refresh and they will clear.
+  for a channel that is not streaming is working as intended.
 
 ## No episodes show up
 
@@ -280,9 +256,9 @@ If the guide still looks stale:
    after 7–60 days depending on the account.
 5. Check the files exist on disk:
    ```bash
-   docker compose exec api find /media/twitch -maxdepth 3
+   docker compose exec jellyttv find /media/twitch -maxdepth 3
    ```
-6. If files exist but Jellyfin does not show them: **Settings → Scan now**, and confirm the library
+6. If files exist but Jellyfin does not show them: run a library scan in Jellyfin (Dashboard → Libraries → Scan All Libraries), and confirm the library
    folder is the same path you mounted.
 
 VODs are synced 15 minutes after a stream ends (Twitch needs time to publish them) and every 6 hours.

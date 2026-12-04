@@ -1,7 +1,7 @@
 """End-to-end tests through the real ASGI app and a real SQLite database.
 
 These exercise the DB session layer, which the pure-unit tests do not touch.
-Redis is not required: `enqueue()` and the event bus degrade to no-ops.
+The job queue is not started here, so `enqueue()` is a no-op.
 """
 
 from __future__ import annotations
@@ -359,6 +359,12 @@ async def test_ad_avoidance_is_on_by_default_behind_one_switch(
         # Jellyfin 12.0 clears the guide cache whenever the listings provider is
         # saved, so bypassing that cache is no longer an expensive opt-in trick.
         "jellyfin_force_guide_refresh",
+        # The Jellyfin connection and Streamyfin notifications were removed.
+        "jellyfin_url",
+        "jellyfin_api_key_set",
+        "jellyfin_shows_library_id",
+        "jellyfin_auto_refresh",
+        "notify_on_live",
     ):
         assert gone not in body, f"{gone} is still exposed"
 
@@ -454,7 +460,7 @@ async def test_settings_recovers_from_null_columns_left_by_an_upgrade(
     from app.db import get_engine, init_db
 
     engine = get_engine()
-    damaged = ("notify_on_live", "notify_title_template", "notify_body_template")
+    damaged = ("webpush_enabled", "notify_title_template", "notify_body_template")
     async with engine.begin() as conn:
         for column in damaged:
             await conn.execute(text(f'ALTER TABLE "settings" DROP COLUMN "{column}"'))
@@ -466,7 +472,7 @@ async def test_settings_recovers_from_null_columns_left_by_an_upgrade(
     response = await client.get("/api/settings")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["notify_on_live"] is not None
+    assert body["webpush_enabled"] is not None
     assert body["notify_title_template"]
     assert body["notify_body_template"]
 

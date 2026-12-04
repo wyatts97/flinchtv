@@ -7,10 +7,9 @@ import json
 
 import httpx
 import pytest
-import respx
 from httpx import ASGITransport
 
-from app.crypto import decrypt, encrypt
+from app.crypto import decrypt
 from app.models import Channel, PushSubscription, Settings
 from app.services import notifications, webpush
 from app.services.settings_store import ResolvedSettings
@@ -164,36 +163,19 @@ async def _subscribed_settings(**kwargs) -> ResolvedSettings:
         return settings
 
 
-@respx.mock
-async def test_go_live_fans_out_to_web_push_and_streamyfin(client, fake_push):
+async def test_go_live_sends_a_web_push(client, fake_push):
     from app.db import session_scope
 
-    route = respx.post("http://jellyfin:8096/Streamyfin/notification").mock(
-        return_value=httpx.Response(204)
-    )
-    settings = await _subscribed_settings(
-        notify_on_live=True,
-        jellyfin_url="http://jellyfin:8096",
-        jellyfin_api_key_enc=encrypt("k"),
-    )
+    settings = await _subscribed_settings()
     async with session_scope() as session:
         assert await notifications.notify_live(settings, make_channel(), session) is True
 
-    assert route.called
+    assert len(fake_push.calls) == 1
     payload = json.loads(fake_push.calls[0]["data"])
     assert payload["title"] == "Adapt is live"
     assert payload["url"] == "/watch/adapt"
     assert payload["tag"] == "live-adapt"
     assert payload["icon"] == "/api/channels/7/avatar"
-
-
-async def test_web_push_works_without_jellyfin(client, fake_push):
-    from app.db import session_scope
-
-    settings = await _subscribed_settings(notify_on_live=False)
-    async with session_scope() as session:
-        assert await notifications.notify_live(settings, make_channel(), session) is True
-    assert len(fake_push.calls) == 1
 
 
 async def test_a_muted_channel_notifies_nobody(client, fake_push):

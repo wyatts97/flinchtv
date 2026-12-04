@@ -6,7 +6,7 @@
 backend/
   app/
     main.py              FastAPI app, static SPA mount
-    config.py            env-driven process config (paths, redis, secret)
+    config.py            env-driven process config (paths, secret)
     db.py                async SQLite engine, create_all + additive migrations
     models.py            SQLModel tables
     schemas.py           pydantic request/response models
@@ -15,7 +15,7 @@ backend/
     util.py              time, filename sanitising, Twitch parsing helpers
     routers/
       api_auth.py        login / logout / setup wizard
-      api_settings.py    settings, connection tests, Jellyfin libraries
+      api_settings.py    settings, connection tests
       api_channels.py    channel CRUD + sync/publish/preview
       api_vods.py        VOD listing and per-VOD actions
       api_system.py      dashboard, jobs, logs, diagnostics, SSE feed
@@ -34,11 +34,10 @@ backend/
       channels.py        channel add/refresh, live-state transitions
       vods.py            catalogue sync, yt-dlp archiving, retention
       eventsub.py        signature verification + subscription reconciler
-      jellyfin.py        Jellyfin API client
-      events.py          Redis pub/sub event bus for SSE
+      events.py          in-process event bus for SSE
       settings_store.py  settings singleton with decrypted accessors
     worker/
-      settings.py        arq WorkerSettings, cron schedule
+      settings.py        job list and cron schedule
       tasks.py           all background jobs
       queue.py           enqueue helper shared with the API
   tests/                 pytest suite
@@ -80,7 +79,7 @@ extension does not get it treated as TypeScript and eol-normalised.
 
 ## Running without Docker
 
-Needs Python 3.12+, Node 22+, Redis, and `ffmpeg` / `streamlink` / `yt-dlp` on `PATH`.
+Needs Python 3.12+, Node 22+, and `ffmpeg` / `streamlink` / `yt-dlp` on `PATH`.
 
 ```bash
 cd backend
@@ -90,18 +89,11 @@ python -m venv .venv
 export JELLYTTV_SESSION_SECRET=dev-secret
 export JELLYTTV_CONFIG_DIR=../data/config
 export JELLYTTV_MEDIA_ROOT=../data/media
-export JELLYTTV_REDIS_URL=redis://127.0.0.1:6379/0
 
 .venv/bin/python -m uvicorn app.main:app --reload --port 8730
 ```
 
-Second terminal:
-
-```bash
-cd backend && .venv/bin/python -m arq app.worker.settings.WorkerSettings
-```
-
-Third terminal (Vite dev server proxies `/api`, `/tuner`, `/hls` to `:8730`):
+Second terminal (Vite dev server proxies `/api`, `/tuner`, `/hls` to `:8730`):
 
 ```bash
 cd frontend && npm install && npm run dev   # http://localhost:5173

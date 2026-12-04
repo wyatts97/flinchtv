@@ -1,8 +1,8 @@
 """Process-level configuration.
 
-Only things that cannot sensibly be changed at runtime live here (paths, redis
-url, session secret). Everything else - Twitch credentials, Jellyfin details,
-per-channel behaviour - lives in the database and is editable from the web UI.
+Only things that cannot sensibly be changed at runtime live here (paths, session
+secret). Everything else - Twitch credentials, per-channel behaviour - lives in
+the database and is editable from the web UI.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ class AppConfig(BaseSettings):
     config_dir: Path = Path("./data/config")
     media_root: Path = Path("./data/media")
 
-    redis_url: str = "redis://127.0.0.1:6379/0"
 
     port: int = 8730
     session_secret: str = "insecure-development-secret-change-me"

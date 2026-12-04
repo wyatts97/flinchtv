@@ -30,12 +30,6 @@ real EPG), and past broadcasts as **episodes** of a per-channel series.
   between zero-storage `.strm` links or full yt-dlp archiving with retention rules.
 - **Instant go-live** — Twitch EventSub webhooks when you have public HTTPS, automatic polling
   fallback when you don't.
-- **Streamyfin notifications (optional)** — go-live pushes can also go through the
-  [Streamyfin companion plugin](https://github.com/streamyfin/jellyfin-plugin-streamyfin) using the
-  Jellyfin API key you already configured. (Jellyfin's own web app cannot receive push notifications
-  — its service worker only does offline caching — so a client that supports them is required.) The
-  plugin is third-party and must itself be built for Jellyfin 12.0; until it is, JellyTTV treats it
-  as simply not installed and everything else keeps working.
 - **One-command install** — Docker Compose, a setup wizard, and a React dashboard for everything.
 
 > **Use responsibly.** JellyTTV is for personal use with content you are entitled to access. You
@@ -57,7 +51,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 docker compose up -d
 ```
 
-Open **http://localhost:8730** and follow the five-step setup wizard.
+Open **http://localhost:8730** and follow the four-step setup wizard.
 
 You will need:
 
@@ -65,7 +59,6 @@ You will need:
 |---|---|
 | Jellyfin **12.0 or newer** (optional) | Only for Live TV and the VOD library — the built-in player needs no Jellyfin. [jellyfin.org/downloads](https://jellyfin.org/downloads); 10.11 and earlier are not supported |
 | Twitch Client ID + Secret | [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps) — client type **Confidential** |
-| Jellyfin API key (optional) | Jellyfin → Dashboard → API Keys |
 | Public HTTPS URL (optional) | For EventSub webhooks and for push notifications (browsers only allow Web Push over HTTPS). The bundled Caddy profile provides one |
 
 Using Jellyfin? Then read **[docs/jellyfin-setup.md](docs/jellyfin-setup.md)** — there are three Jellyfin settings
@@ -80,16 +73,14 @@ Twitch Helix + EventSub
           │
           ▼
 ┌──────────────────────────────┐
-│           api                │  FastAPI: dashboard, tuner, live stream, webhooks
-│  /api  /tuner  /stream  /vod │
-└───┬──────────┬───────────┬───┘
-    │          │           │
- SQLite    Redis+arq    writes .strm/.nfo/artwork
-              │              │
-              ▼              ▼
-           worker      /media/twitch ──► mounted into Jellyfin as a "Shows" library
-    (sync, downloads,
-     retention, EventSub)
+│          jellyttv            │  FastAPI: dashboard, tuner, live stream, webhooks,
+│  /api  /tuner  /stream  /vod │  plus in-process background jobs (sync, downloads,
+└───┬──────────────────────┬───┘  retention, EventSub)
+    │                      │
+ SQLite          writes .strm/.nfo/artwork
+                           │
+                           ▼
+                     /media/twitch ──► can be mounted into Jellyfin as a "Shows" library
 
 Jellyfin ──M3U──►  /tuner/playlist.m3u     dynamic, live status per channel
 Jellyfin ──XMLTV─► /tuner/guide.xml        now/next programme data
@@ -148,11 +139,11 @@ send messages.
    confirms delivery. Mute individual channels with the bell on the Channels page.
 
 Notifications are sent by JellyTTV itself (standard Web Push with a key generated for your
-install). They don't depend on Jellyfin, and the optional Streamyfin route runs independently.
+install). They don't depend on Jellyfin.
 
 ## Configuration
 
-Paths, the Redis URL and the session secret come from the environment (see
+Paths and the session secret come from the environment (see
 [`.env.example`](.env.example)). **Everything else is configured in the web UI** and stored in
 SQLite, with credentials encrypted at rest.
 
@@ -166,46 +157,12 @@ SQLite, with credentials encrypted at rest.
 | `PUID` / `PGID` | `1000` | Run as this uid/gid so Jellyfin can read the files |
 | `JELLYTTV_LOG_LEVEL` | `INFO` | `DEBUG` for verbose resolver/proxy logs |
 
-Optional compose profiles:
+Everything runs in one container (`jellyttv`); background jobs run inside it, so there is no
+separate worker and no Redis. Optional compose profile:
 
 ```bash
 docker compose --profile with-caddy up -d      # auto-HTTPS reverse proxy (enables EventSub)
-docker compose --profile with-jellyfin up -d   # all-in-one demo, brings its own Jellyfin
 ```
-
----
-
-## Jellyfin Plugin (optional)
-
-JellyTTV ships with an optional companion plugin that adds Twitch live streams directly to
-Jellyfin's sidebar navigation and home screen — with live thumbnails, viewer counts, and
-go-live notifications. No more digging through Live TV to see who's streaming.
-
-### Install from the Jellyfin catalog
-
-1. Open **Jellyfin → Dashboard → Plugins → Repositories**
-2. Click **+** and add:
-   ```
-   https://raw.githubusercontent.com/wyatts97/JellyTTV/main/jellyfin-plugin-jellyttv/manifest.json
-   ```
-3. Go to the **Catalog** tab, search for **JellyTTV**, and install it
-4. Restart Jellyfin
-5. Open **Dashboard → Plugins → JellyTTV** and enter your JellyTTV backend URL
-   (e.g. `http://jellyttv-api:8730`)
-6. Hard-refresh your browser (Ctrl+Shift+R)
-
-You'll now see a **Twitch** link in the sidebar and a **Live on Twitch** section on your
-home screen showing all currently live streamers.
-
-### Build from source
-
-```bash
-cd jellyfin-plugin-jellyttv
-dotnet publish -c Release -o bin/publish
-```
-
-Then copy `bin/publish/*` into Jellyfin's plugin directory
-(`~/.local/share/jellyfin/plugins/JellyTTV/` on Linux) and restart.
 
 ---
 
@@ -225,7 +182,6 @@ Then copy `bin/publish/*` into Jellyfin's plugin directory
 cd backend
 python -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m uvicorn app.main:app --reload --port 8730
-.venv/bin/python -m arq app.worker.settings.WorkerSettings   # separate terminal, needs Redis
 
 # Frontend (proxies /api to :8730)
 cd frontend && npm install && npm run dev
@@ -236,7 +192,7 @@ cd backend && python -m pytest -q && python -m ruff check .
 cd frontend && npm run build
 ```
 
-Requires Python 3.12+, Node 22+, Redis, plus `ffmpeg`, `streamlink` and `yt-dlp` on `PATH`.
+Requires Python 3.12+, Node 22+, plus `ffmpeg`, `streamlink` and `yt-dlp` on `PATH`.
 
 ## Credits
 
