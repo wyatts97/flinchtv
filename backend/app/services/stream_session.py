@@ -409,6 +409,9 @@ class StreamSession:
             "backup_searching": self.backup.searching,
             "backup_last_attempt_s": self.backup.last_attempt_seconds,
             "backup_midroll_retirements": self.backup.midroll_retirements,
+            "backup_scout_wanted": self.backup.scout_wanted,
+            "backup_scouts": [t.snapshot(now) for t in self.backup.scouts],
+            "backup_scouts_minted": self.backup.scouts_minted,
             "stats": vars(self.stats),
         }
 
@@ -888,6 +891,18 @@ def _promote(session: StreamSession, candidate: BackupCandidate, now: float) -> 
     session.pending_discontinuity = True
 
 
+def _update_scouting(session: StreamSession, *, needs_cover: bool = False) -> None:
+    """Ask the pool for scouts while a break is not covered by a seasoned token.
+
+    A seasoned backup on air will last the break. Anything else - holding, or
+    on a scout or a token still young enough to be stitched any second - needs
+    the next fresh token on hand (see services.adblock).
+    """
+    active = session.backup.active
+    covered = session.serving_backup and active is not None and active.seasoned
+    session.backup.scout_wanted = (session.in_break or needs_cover) and not covered
+
+
 def _maintain_spare(session: StreamSession, backup: BackupFinder) -> None:
     """Refresh the warm pool, once per poll.
 
@@ -1138,6 +1153,7 @@ def _end_break(session: StreamSession) -> None:
     session.serving_backup = False
     session.clean_native_polls = 0
     session.backup.clear()
+    session.backup.scout_wanted = False
     session.bridge_upgrades = 0
     session.backup_failures = 0
     session.backup_served_polls = 0
@@ -1407,6 +1423,9 @@ async def get_playlist(
 
         served_backup = False
         if backup is not None:
+            # Set before as well as after: a search started inside
+            # `_apply_backup` on a break's first poll must already scout.
+            _update_scouting(session, needs_cover=needs_cover)
             served_backup = await _apply_backup(
                 session,
                 backup,
@@ -1417,6 +1436,7 @@ async def get_playlist(
                 now=now,
                 hold_uri=hold_uri,
             )
+            _update_scouting(session)
             _maintain_spare(session, backup)
         if served_backup:
             _end_hold(session)

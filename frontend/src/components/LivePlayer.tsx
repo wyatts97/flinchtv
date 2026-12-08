@@ -66,6 +66,18 @@ const AD_BREAK_GRACE_MS = 4_000
 const MAX_NETWORK_RETRIES = 6
 const CONTROLS_HIDE_MS = 3_000
 
+// A break no clean source could cover is served as our own hold segments,
+// which are black. Rather than show that black, the player keeps the last frame
+// of the stream on screen - dimmed, so it reads as a pause rather than a
+// freeze - until real content plays again. Detected per fragment as hls.js
+// plays it, not from the status poll: the player runs seconds behind the
+// server, and the poll would put the cover up and take it down early.
+const HOLD_FRAGMENT = /\/hold\?seq=\d+/
+// How often the last frame is copied aside, and at what width at most: it is
+// shown blurred, so a full-resolution copy would be wasted work.
+const FREEZE_FRAME_SAMPLE_MS = 1_000
+const FREEZE_FRAME_MAX_WIDTH = 960
+
 // iPhone and iPad: a home-screen app closed from the app switcher can keep
 // playing with nothing on screen, and the page cannot tell that apart from
 // being in the background. So on iOS the stream stops whenever the player
@@ -179,6 +191,12 @@ export function LivePlayer({
   const [levels, setLevels] = useState<{ index: number; label: string }[]>([])
   const [currentLevel, setCurrentLevel] = useState(-1)
   const { theater, setTheater } = useUiState()
+  // Playing one of our hold segments (see HOLD_FRAGMENT), and the last frame
+  // of real content to show over it.
+  const [onHold, setOnHold] = useState(false)
+  const onHoldRef = useRef(false)
+  const freezeRef = useRef<HTMLCanvasElement>(null)
+  const [hasFreezeFrame, setHasFreezeFrame] = useState(false)
 
   const rebuild = useCallback(() => setGeneration((g) => g + 1), [])
   // Survives rebuilds, so a stream that keeps failing eventually says so.
@@ -281,6 +299,13 @@ export function LivePlayer({
         start()
       })
       hls.on(Hls.Events.LEVEL_SWITCHED, (_event, data) => setCurrentLevel(data.level))
+      hls.on(Hls.Events.FRAG_CHANGED, (_event, data) => {
+        const hold = HOLD_FRAGMENT.test(data.frag.url)
+        if (hold !== onHoldRef.current) {
+          onHoldRef.current = hold
+          setOnHold(hold)
+        }
+      })
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
         networkRetries.current = 0
       })
@@ -346,12 +371,49 @@ export function LivePlayer({
     return () => {
       disposed = true
       window.clearTimeout(retryTimer)
+      onHoldRef.current = false
+      setOnHold(false)
       hlsRef.current?.destroy()
       hlsRef.current = null
       video.removeAttribute('src')
       video.load()
     }
   }, [login, mode, generation, rebuild, offScreen])
+
+  // ------------------------------------------------------ freeze frame
+  // Copies the picture aside once a second while real content plays, so a
+  // hold has a frame of this stream to show instead of black.
+  useEffect(() => {
+    setHasFreezeFrame(false)
+    const video = videoRef.current
+    const canvas = freezeRef.current
+    if (!video || !canvas) return
+    const context = canvas.getContext('2d')
+    if (!context) return
+    let captured = false
+    const timer = window.setInterval(() => {
+      if (onHoldRef.current || video.paused || video.readyState < 2 || !video.videoWidth) return
+      const scale = Math.min(1, FREEZE_FRAME_MAX_WIDTH / video.videoWidth)
+      const width = Math.round(video.videoWidth * scale)
+      const height = Math.round(video.videoHeight * scale)
+      try {
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width
+          canvas.height = height
+        }
+        context.drawImage(video, 0, 0, width, height)
+      } catch {
+        // A picture the page may not read; there is simply no freeze frame.
+        window.clearInterval(timer)
+        return
+      }
+      if (!captured) {
+        captured = true
+        setHasFreezeFrame(true)
+      }
+    }, FREEZE_FRAME_SAMPLE_MS)
+    return () => window.clearInterval(timer)
+  }, [login, mode])
 
   // ------------------------------------------------------ media element state
   useEffect(() => {
@@ -738,6 +800,32 @@ export function LivePlayer({
         onClick={togglePlay}
         onDoubleClick={toggleFullscreen}
       />
+
+      {/* Hold cover: the last frame of the stream over our black hold segments. */}
+      <canvas
+        ref={freezeRef}
+        aria-hidden
+        className={cn(
+          'pointer-events-none absolute inset-0 size-full scale-105 object-contain blur-sm brightness-50 transition-opacity duration-300',
+          onHold && hasFreezeFrame ? 'opacity-100' : 'opacity-0',
+        )}
+      />
+      {onHold && !hasFreezeFrame && poster && (
+        <img
+          src={poster}
+          alt=""
+          aria-hidden
+          className="pointer-events-none absolute inset-0 size-full scale-105 object-cover blur-sm brightness-50"
+        />
+      )}
+      {onHold && phase !== 'error' && (
+        <div className="pointer-events-none absolute inset-0 grid place-items-center p-6 text-center">
+          <div className="inline-flex items-center gap-2 rounded-full bg-black/60 px-4 py-2 text-sm font-medium text-white backdrop-blur">
+            <ShieldCheck className="size-4 text-emerald-400" aria-hidden />
+            Skipping an ad break - the stream picks up right after
+          </div>
+        </div>
+      )}
 
       {/* Centre state */}
       {(phase === 'loading' || phase === 'buffering') && !paused && (

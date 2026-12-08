@@ -402,6 +402,115 @@ def test_a_second_pod_of_the_same_preroll_is_not_a_midroll():
     assert token.is_midroll(10.0 + adblock.MIDROLL_GAP_SECONDS) is True
 
 
+# ------------------------------------------------------------------ scouts
+def fake_scouts(monkeypatch) -> list[tuple[str, str | None]]:
+    """Serve scouts from `fetch_master`. Returns (player type, device id) per mint."""
+    from app.services import twitch_playback
+
+    sent: list[tuple[str, str | None]] = []
+
+    async def fake_fetch_master(login, player_type, **kwargs):
+        sent.append((player_type, kwargs.get("device_id")))
+        ladder = [variant(1080, player_type=f"scout{len(sent)}-{player_type}")]
+        return twitch_playback.Master(login=login, player_type=player_type, variants=ladder)
+
+    monkeypatch.setattr(twitch_playback, "fetch_master", fake_fetch_master)
+    return sent
+
+
+async def test_a_break_with_nothing_seasoned_is_covered_by_a_scout(monkeypatch):
+    """The preroll when a stream opens: every pool token is in its own ad.
+
+    A fresh token's first few seconds are clean, so the pool mints one just for
+    that opening, under a device id of its own, and offers it straight away.
+    """
+    fake_masters(full_ladders(), monkeypatch)
+    sent = fake_scouts(monkeypatch)
+
+    async def fetch(url: str):
+        return 200, (CLEAN if "/scout" in url else AD_MARKED)
+
+    state = adblock.BackupState()
+    await refresh(state, fetch, device_id="install-id")  # mint the pool
+    state.scout_wanted = True
+    found = await refresh(state, fetch, device_id="install-id")
+
+    assert found is not None
+    assert "/scout" in found.url
+    assert found.seasoned is False
+    assert sent[0][0] in adblock.SCOUT_PLAYER_TYPES
+    assert sent[0][1] not in (None, "install-id")
+
+
+async def test_a_stitched_scout_is_dropped_and_the_next_one_sent(monkeypatch):
+    fake_masters(full_ladders(), monkeypatch)
+    sent = fake_scouts(monkeypatch)
+    stitched: set[str] = set()
+
+    async def fetch(url: str):
+        if "/scout" in url and url not in stitched:
+            return 200, CLEAN
+        return 200, AD_MARKED
+
+    state = adblock.BackupState()
+    await refresh(state, fetch)
+    state.scout_wanted = True
+    first = await refresh(state, fetch)
+    assert first is not None
+    state.active = first
+
+    # The scout on air is stitched; the next one waits out the interval.
+    stitched.add(first.url)
+    assert await refresh(state, fetch) is None
+    assert state.scouts == []
+    state.last_scout_at -= adblock.SCOUT_INTERVAL_SECONDS
+    second = await refresh(state, fetch)
+    assert second is not None and second.url != first.url
+    assert len(sent) == 2
+    assert sent[0][0] != sent[1][0], "scouts alternate between the full-ladder types"
+
+
+async def test_no_scout_is_sent_while_a_seasoned_token_is_clean(monkeypatch):
+    fake_masters(full_ladders(), monkeypatch)
+    sent = fake_scouts(monkeypatch)
+
+    async def fetch(url: str):
+        return 200, CLEAN
+
+    state = adblock.BackupState()
+    await refresh(state, fetch)
+    season(state)
+    state.scout_wanted = True
+    found = await refresh(state, fetch)
+    assert found is not None and found.seasoned is True
+    assert sent == []
+
+
+async def test_scouts_stop_when_the_break_is_covered_or_over(monkeypatch):
+    fake_masters(full_ladders(), monkeypatch)
+    sent = fake_scouts(monkeypatch)
+
+    async def fetch(url: str):
+        return 200, (CLEAN if "/scout" in url else AD_MARKED)
+
+    state = adblock.BackupState()
+    await refresh(state, fetch)
+    state.scout_wanted = True
+    await refresh(state, fetch)
+    assert state.scouts
+
+    state.scout_wanted = False
+    assert await refresh(state, fetch) is None
+    assert state.scouts == [] and state.scouts_this_break == 0
+    assert len(sent) == 1
+
+    # And a break can only send so many.
+    state.scout_wanted = True
+    state.scouts_this_break = adblock.MAX_SCOUTS_PER_BREAK
+    await refresh(state, fetch)
+    assert len(sent) == 1
+
+
 async def test_an_expired_token_is_dropped_and_re_minted(monkeypatch):
     """A dead variant url is the token's age, not the player type's fault."""
     from app.services import twitch_playback

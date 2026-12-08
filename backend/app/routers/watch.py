@@ -46,12 +46,12 @@ WatchMode = Literal["bridged", "adfree"]
 
 # How far (in seconds of stream) the served timeline may fall behind native's
 # live edge while a break waits for a clean backup, before it is held on black.
-# One segment: enough for the next poll's pool refresh to land, so a backup
-# found one poll late still covers the break from its first segment instead of
-# following a hold. The player sits LIVE_SYNC_SECONDS (8s) behind the
-# playlist's end, so even with a poll's delay on top this leaves it seconds of
-# buffer.
-WEB_HOLD_GRACE_SECONDS = 2.5
+# Two segments: enough for the next poll's pool refresh to land *and* for a
+# scout minted on that refresh (a token request, a master and a playlist), so
+# a backup found one poll late still covers the break from its first segment
+# instead of following a hold. The player sits LIVE_SYNC_SECONDS (8s) behind
+# the playlist's end, so this still leaves it seconds of buffer.
+WEB_HOLD_GRACE_SECONDS = 4.0
 
 # Twitch declares a 6s target for 2s segments, and hls.js reloads a live
 # playlist once per target. The session only advances when it is polled, so

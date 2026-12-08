@@ -1290,3 +1290,67 @@ async def test_a_browser_is_told_the_real_segment_length_and_it_never_shrinks():
     assert declared[0] == 2, "upstream's 6s target was passed through"
     assert declared[1] == 3, "a 2.6s segment was understated"
     assert declared[-1] == 3, "the declared target shrank mid-session"
+
+
+async def test_the_pool_is_asked_for_scouts_only_while_a_break_lacks_a_seasoned_cover():
+    """Holding, or on a token young enough to be stitched any second: scout.
+
+    On a seasoned backup, or once the break is over, the pool must stop minting
+    tokens nothing needs.
+    """
+    native = [
+        build_playlist(start_seq=100, count=4),
+        build_playlist(start_seq=104, count=4, ad_at=104, ad_len=8, ad_duration=16.0),
+        build_playlist(start_seq=108, count=4, ad_at=104, ad_len=8, ad_duration=16.0),
+        build_playlist(start_seq=112, count=4),
+        build_playlist(start_seq=116, count=4),
+        build_playlist(start_seq=120, count=4),
+    ]
+    world = BackupWorld(native)
+    world.mirror(BACKUP_URL)
+    wanted: list[bool] = []
+    offer: dict[str, list] = {"now": []}
+
+    async def find_backup(state, quality, full_quality_only=False, native_url=None):
+        wanted.append(state.scout_wanted)
+        return list(offer["now"])
+
+    resolve, _ = make_resolve()
+
+    async def poll():
+        await stream_session.get_playlist(
+            login="adapt",
+            quality="best",
+            strip_ads=True,
+            resolve=resolve,
+            fetch=world.fetch,
+            backup=find_backup,
+            hold_uri=hold_uri,
+        )
+        session = stream_session.get("adapt", "best")
+        session.last_render_at = 0.0
+        await asyncio.sleep(0)
+        return session
+
+    session = await poll()
+    assert session.backup.scout_wanted is False, "no break, no scouts"
+
+    session = await poll()  # the break starts with nothing to cover it
+    assert session.backup.scout_wanted is True
+    assert wanted[-1] is True, "the break's own first search must already scout"
+
+    # On air: a scout still needs the next one ready; a seasoned token does not.
+    session.serving_backup = True
+    session.backup.active = candidate(seasoned=False)
+    stream_session._update_scouting(session)
+    assert session.backup.scout_wanted is True
+    session.backup.active = candidate(seasoned=True)
+    stream_session._update_scouting(session)
+    assert session.backup.scout_wanted is False, "a seasoned backup lasts the break"
+    session.serving_backup = False
+    session.backup.active = None
+
+    for _ in range(4):
+        session = await poll()
+    assert not session.in_break
+    assert session.backup.scout_wanted is False

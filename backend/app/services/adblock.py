@@ -45,6 +45,16 @@ was held on black. So a seasoned token caught in a midroll is retired at once
 and re-minted as a *new viewer* (its own device id): a newcomer is given a
 preroll of a few ads, not the pod already running, and is carrying the live
 content again long before the midroll ends.
+
+That still leaves the stretch where *no* token is through its ad: the preroll
+when a stream is first opened (every token was minted at the same moment and
+is stitched at the same moment), and the half-minute a re-minted new viewer
+spends on its own preroll. What a fresh token does have is a clean opening:
+measured live, its playlist carries live content for 5-9s before its preroll
+is stitched in. A **scout** is a token minted only for that opening - fetched
+straight away, offered while it is clean, discarded the moment it is not, and
+followed by another a few seconds later. Each hand-over between scouts is a
+seam at the same picture rather than seconds of black.
 """
 
 from __future__ import annotations
@@ -105,6 +115,19 @@ SEASON_SECONDS = 30.0
 # was already playing out. Prerolls arrive as one or two pods seconds apart; a
 # midroll comes after minutes of content.
 MIDROLL_GAP_SECONDS = 20.0
+
+# Scouts (see the module docstring). Only the full-ladder types, so a scout
+# covers at the picture already playing.
+SCOUT_PLAYER_TYPES = ("embed", "popout")
+# Minimum time between scout mints. A scout is clean for 5-9s, so one every few
+# seconds has the next ready before the one on air is stitched.
+SCOUT_INTERVAL_SECONDS = 2.5
+# Past this a scout is assumed to be about to be stitched, clean or not.
+SCOUT_MAX_AGE_SECONDS = 20.0
+# Scouts kept at once, and minted per break: a bound on what one break can cost
+# in token requests if Twitch ever stops giving fresh tokens a clean opening.
+MAX_LIVE_SCOUTS = 2
+MAX_SCOUTS_PER_BREAK = 40
 
 # Newest segments that must all be live content for a token to be usable. One
 # is not enough: a pod is appended at the live edge a segment at a time, and a
@@ -205,6 +228,13 @@ class BackupState:
     new_viewer_types: set[str] = field(default_factory=set)
     # Tokens retired from a midroll this session, surfaced for debugging.
     midroll_retirements: int = 0
+    # Set by the session while a break is not covered by a seasoned token:
+    # the pool then mints scouts (see the module docstring).
+    scout_wanted: bool = False
+    scouts: list[WarmToken] = field(default_factory=list)
+    last_scout_at: float = 0.0
+    scouts_this_break: int = 0
+    scouts_minted: int = 0
 
     def available_types(self, exclude: str | None, now: float) -> list[str]:
         """Player types worth minting, best first, minus the native one."""
@@ -377,6 +407,107 @@ async def _check(state: BackupState, token: WarmToken, fetch, login: str) -> Non
     token.usable = usable
 
 
+def _scout_type(state: BackupState, native_player_type: str | None) -> str | None:
+    types = [pt for pt in SCOUT_PLAYER_TYPES if pt != native_player_type]
+    if not types:
+        return None
+    return types[state.scouts_minted % len(types)]
+
+
+async def _send_scout(
+    state: BackupState,
+    *,
+    login: str,
+    player_type: str,
+    quality: str,
+    match: twitch_playback.Variant | None,
+    user_token: str | None,
+    fetch,
+) -> None:
+    """Mint a scout and fetch it at once: its clean opening is all it is for."""
+    now = time.monotonic()
+    state.last_scout_at = now
+    state.scouts_this_break += 1
+    state.scouts_minted += 1
+    try:
+        # Not through `twitch_playback.master`: a scout must not replace the
+        # cached master the rest of the app resolves from.
+        master = await twitch_playback.fetch_master(
+            login, player_type, user_token=user_token, device_id=random_device_id()
+        )
+    except twitch_playback.PlaybackError as exc:
+        log.debug("scout token failed", login=login, player_type=player_type, error=str(exc)[:160])
+        return
+    variant = twitch_playback.pick_variant(master.variants, quality=quality, match=match)
+    if variant is None:
+        return
+    exact = bool(match is not None and variant.matches(match))
+    scout = WarmToken(
+        player_type=player_type,
+        quality=variant.quality,
+        url=variant.url,
+        exact=exact,
+        pixels=variant.pixels,
+        is_bridge=(not exact) if match is not None else False,
+        born_at=now,
+        new_viewer=True,
+    )
+    status, playlist = await fetch(scout.url)
+    scout.checked_at = time.monotonic()
+    if status != 200 or not playlist:
+        return
+    usable, in_ads = judge(playlist, scout.url)
+    if not usable or in_ads:
+        log.info("scout token was stitched before it could be used", login=login, player_type=player_type)
+        return
+    scout.playlist = playlist
+    scout.usable = True
+    state.scouts.append(scout)
+    log.info(
+        "scout token covering the break",
+        login=login,
+        player_type=player_type,
+        quality=variant.quality,
+        same_picture=exact,
+        scouts_this_break=state.scouts_this_break,
+    )
+
+
+async def _check_scout(state: BackupState, scout: WarmToken, fetch) -> None:
+    """Re-fetch a scout; it is dropped, never kept, once its opening is over."""
+    status, playlist = await fetch(scout.url)
+    now = time.monotonic()
+    scout.checked_at = now
+    usable, in_ads = (False, False)
+    if status == 200 and playlist:
+        usable, in_ads = judge(playlist, scout.url)
+    if usable and not in_ads and now - scout.born_at < SCOUT_MAX_AGE_SECONDS:
+        scout.playlist = playlist
+        return
+    scout.usable = False
+    if scout in state.scouts:
+        state.scouts.remove(scout)
+
+
+def _wants_new_scout(state: BackupState, now: float, active_url: str | None) -> bool:
+    if not state.scout_wanted:
+        return False
+    if state.scouts_this_break >= MAX_SCOUTS_PER_BREAK:
+        return False
+    if len(state.scouts) >= MAX_LIVE_SCOUTS:
+        return False
+    if now - state.last_scout_at < SCOUT_INTERVAL_SECONDS:
+        return False
+    # A seasoned token ready to take over needs no scout.
+    if any(
+        t.usable and t.seasoned(now) and t.url != active_url for t in state.warm.values()
+    ):
+        return False
+    # One clean scout in reserve is enough; the one on air will be stitched soon.
+    reserve = [s for s in state.scouts if s.usable and s.url != active_url]
+    return not reserve
+
+
 async def find_backup(**kwargs) -> BackupCandidate | None:
     """The single best token usable right now. See `find_backups`."""
     ranked = await find_backups(**kwargs)
@@ -423,6 +554,10 @@ async def find_backups(
     # simply asks each player type for the session's quality instead.
     match = twitch_playback.variant_for_url(native_url)
     missing = [pt for pt in state.available_types(native_player_type, now) if pt not in state.warm]
+    if not state.scout_wanted:
+        state.scouts.clear()
+        state.scouts_this_break = 0
+    active_url = state.active.url if state.active is not None else None
     try:
         await asyncio.wait_for(
             asyncio.gather(
@@ -439,20 +574,36 @@ async def find_backups(
                     for pt in missing
                 ),
                 *(_check(state, token, fetch, login) for token in list(state.warm.values())),
+                *(_check_scout(state, scout, fetch) for scout in list(state.scouts)),
                 return_exceptions=True,
             ),
             timeout=SEARCH_DEADLINE_SECONDS,
         )
+        # After the pool is judged, so a scout is only sent when the pool has
+        # nothing seasoned to offer *this* poll.
+        scout_type = _scout_type(state, native_player_type)
+        if scout_type is not None and _wants_new_scout(state, time.monotonic(), active_url):
+            await asyncio.wait_for(
+                _send_scout(
+                    state,
+                    login=login,
+                    player_type=scout_type,
+                    quality=quality,
+                    match=match,
+                    user_token=user_token,
+                    fetch=fetch,
+                ),
+                timeout=SEARCH_DEADLINE_SECONDS,
+            )
     except TimeoutError:
         log.info("backup pool refresh exceeded its deadline", login=login)
     finally:
         state.last_attempt_seconds = round(time.monotonic() - started, 3)
 
-    active_url = state.active.url if state.active is not None else None
     now = time.monotonic()
     usable = [
         token
-        for token in state.warm.values()
+        for token in [*state.warm.values(), *state.scouts]
         if token.usable
         and token.url != active_url
         and token.player_type != native_player_type
@@ -466,6 +617,8 @@ async def find_backups(
             0 if seasoned else state.stitches.get(token.player_type, 0),
             not token.exact,
             -token.pixels,
+            # Among unseasoned tokens the youngest has the most clean time left.
+            0.0 if seasoned else -token.born_at,
             BACKUP_PLAYER_TYPES.index(token.player_type),
         )
 
