@@ -408,6 +408,7 @@ class StreamSession:
             # type; `backup_searching` stuck true means a search is wedged.
             "backup_searching": self.backup.searching,
             "backup_last_attempt_s": self.backup.last_attempt_seconds,
+            "backup_midroll_retirements": self.backup.midroll_retirements,
             "stats": vars(self.stats),
         }
 
@@ -845,7 +846,7 @@ async def _take_spare(
     midroll lands on every web token within a second or two of the native
     stream, so the pool's favourite from the last poll is routinely dirty by
     the poll that needs it - and only checking that one is what held breaks on
-    black while `autoplay`, never stitched, waited one place down the list.
+    black while a clean token waited further down the list.
     """
     candidates = [c for c in session.spares if eligible is None or eligible(c)]
     if not candidates:

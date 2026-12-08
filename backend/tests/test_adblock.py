@@ -326,6 +326,82 @@ async def test_the_active_backup_is_never_offered_as_its_own_replacement(monkeyp
     assert second is not None and second.url != first.url
 
 
+async def test_a_token_caught_in_a_midroll_is_re_minted_as_a_new_viewer(monkeypatch):
+    """A midroll lands on every warm token and stays for the whole pod.
+
+    Kept, the pool sat dirty for a three-minute break and the break was held on
+    black from start to finish. Retired and re-minted under a device id Twitch
+    has not seen, the type is given a short preroll instead of the running pod.
+    """
+    from app.services import twitch_playback
+
+    device_ids: list[str | None] = []
+
+    async def fake_master(login, player_type, **kwargs):
+        device_ids.append(kwargs.get("device_id"))
+        return twitch_playback.Master(
+            login=login, player_type=player_type, variants=[variant(1080, player_type="embed")]
+        )
+
+    monkeypatch.setattr(twitch_playback, "master", fake_master)
+    answer = {"playlist": CLEAN}
+
+    async def fetch(url: str):
+        return 200, answer["playlist"]
+
+    state = adblock.BackupState()
+    await refresh(state, fetch, device_id="install-id")
+    season(state)
+    assert await refresh(state, fetch, device_id="install-id") is not None
+    assert device_ids == ["install-id"] * len(adblock.BACKUP_PLAYER_TYPES)
+
+    answer["playlist"] = AD_MARKED
+    assert await refresh(state, fetch, device_id="install-id") is None
+    assert state.warm == {}, "every token carrying the midroll is retired"
+    assert state.midroll_retirements == len(adblock.BACKUP_PLAYER_TYPES)
+
+    # The next refresh re-mints each type as a new viewer.
+    device_ids.clear()
+    await refresh(state, fetch, device_id="install-id")
+    assert len(device_ids) == len(adblock.BACKUP_PLAYER_TYPES)
+    assert "install-id" not in device_ids
+    assert len(set(device_ids)) == len(device_ids), "each new viewer is its own device"
+    assert all(token.new_viewer for token in state.warm.values())
+    assert state.new_viewer_types == set()
+
+
+async def test_a_fresh_tokens_preroll_is_played_out_not_retired(monkeypatch):
+    """The preroll is what seasons a token; retiring it would never let one season."""
+    minted = fake_masters({"embed": [variant(1080, player_type="embed")]}, monkeypatch)
+
+    async def ads(url: str):
+        return 200, AD_MARKED
+
+    state = adblock.BackupState()
+    await refresh(state, ads)
+    await refresh(state, ads)
+    await refresh(state, ads)
+    assert "embed" in state.warm
+    assert minted.count("embed") == 1
+    assert state.midroll_retirements == 0
+
+
+def test_a_second_pod_of_the_same_preroll_is_not_a_midroll():
+    token = adblock.WarmToken(
+        player_type="embed",
+        quality="best",
+        url="https://x/",
+        exact=True,
+        pixels=0,
+        is_bridge=False,
+        born_at=0.0,
+        seen_ads=True,
+        last_ad_at=10.0,
+    )
+    assert token.is_midroll(12.0) is False
+    assert token.is_midroll(10.0 + adblock.MIDROLL_GAP_SECONDS) is True
+
+
 async def test_an_expired_token_is_dropped_and_re_minted(monkeypatch):
     """A dead variant url is the token's age, not the player type's fault."""
     from app.services import twitch_playback

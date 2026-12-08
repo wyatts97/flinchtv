@@ -18,7 +18,8 @@ What decides whether that works is *which* token. Measured live (September
 * a ~30s preroll is stitched into it a few seconds later,
 * and once the preroll has played out, the token carries clean live content.
 
-`autoplay` (the android preview tier, 360p) was never stitched at all.
+`autoplay` (the android preview tier, 360p) was never stitched at all - until
+December 2026, when it began getting prerolls and midrolls like the rest.
 
 So a token minted *during* a break - which is what this module used to do,
 on every search - passes a first-fetch "clean" check and then serves its own
@@ -33,6 +34,17 @@ it, and is only offered as a backup once it has - "seasoned". A break is then
 covered by a token that has already had its ad, the pool keeps judging every
 token live, and a hand-over mid-break goes to another token that is clean
 *now*, not to a fresh one that will be stitched in a few seconds.
+
+What a warm pool alone cannot survive (measured December 2026): a channel
+midroll is stitched into *every* warm token within a second or two of the
+native stream, `autoplay` included - it is no longer the never-stitched tier it
+was - and a token that has been given a midroll carries it for the whole pod,
+three minutes and more for an eight-ad break. With nothing ever re-minted
+mid-break, the pool sat dirty from the first ad to the last and the whole break
+was held on black. So a seasoned token caught in a midroll is retired at once
+and re-minted as a *new viewer* (its own device id): a newcomer is given a
+preroll of a few ads, not the pod already running, and is carrying the live
+content again long before the midroll ends.
 """
 
 from __future__ import annotations
@@ -41,6 +53,7 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 
+from app.crypto import random_device_id
 from app.logging_conf import get_logger
 from app.services import hls, twitch_playback
 
@@ -86,6 +99,12 @@ COOLDOWNS = {
 # were measured arriving within ~5s of the first fetch, so a token clean for
 # this long was simply not given one.
 SEASON_SECONDS = 30.0
+
+# How long a seasoned token must have been carrying content since its last ad
+# for a new one to count as a midroll rather than the next pod of the preroll it
+# was already playing out. Prerolls arrive as one or two pods seconds apart; a
+# midroll comes after minutes of content.
+MIDROLL_GAP_SECONDS = 20.0
 
 # Newest segments that must all be live content for a token to be usable. One
 # is not enough: a pod is appended at the live edge a segment at a time, and a
@@ -139,9 +158,19 @@ class WarmToken:
     failures: int = 0
     checked_at: float = 0.0
     playlist: str = ""
+    # When a fetch last showed this token carrying an ad (`time.monotonic`).
+    last_ad_at: float = 0.0
+    # Minted under its own device id rather than the install's.
+    new_viewer: bool = False
 
     def seasoned(self, now: float) -> bool:
         return self.seen_ads or now - self.born_at >= SEASON_SECONDS
+
+    def is_midroll(self, now: float) -> bool:
+        """Would an ad arriving now be a midroll, not part of this token's preroll?"""
+        if not self.seasoned(now):
+            return False
+        return self.last_ad_at == 0.0 or now - self.last_ad_at >= MIDROLL_GAP_SECONDS
 
     def snapshot(self, now: float) -> dict:
         return {
@@ -150,6 +179,7 @@ class WarmToken:
             "usable": self.usable,
             "in_ads": self.in_ads,
             "seasoned": self.seasoned(now),
+            "new_viewer": self.new_viewer,
             "age_s": round(now - self.born_at, 1),
         }
 
@@ -170,6 +200,11 @@ class BackupState:
     stitches: dict[str, int] = field(default_factory=dict)
     # Cost of the last refresh, surfaced in the debug snapshot.
     last_attempt_seconds: float = 0.0
+    # Player types whose next mint is a new viewer, because their last token
+    # was retired from a midroll.
+    new_viewer_types: set[str] = field(default_factory=set)
+    # Tokens retired from a midroll this session, surfaced for debugging.
+    midroll_retirements: int = 0
 
     def available_types(self, exclude: str | None, now: float) -> list[str]:
         """Player types worth minting, best first, minus the native one."""
@@ -245,6 +280,11 @@ async def _mint(
 ) -> None:
     """Add one player type to the warm pool."""
     now = time.monotonic()
+    # A type retired from a midroll comes back as a viewer Twitch has not seen:
+    # under the install's id it would rejoin the pod that viewer is being served.
+    new_viewer = player_type in state.new_viewer_types
+    if new_viewer:
+        device_id = random_device_id()
     try:
         master = await twitch_playback.master(
             login,
@@ -275,13 +315,16 @@ async def _mint(
         # picture and must be marked so the session trades up from it.
         is_bridge=(not exact) if match is not None else player_type in LOW_QUALITY_PLAYER_TYPES,
         born_at=now,
+        new_viewer=new_viewer,
     )
+    state.new_viewer_types.discard(player_type)
     log.info(
         "backup token warming up",
         login=login,
         player_type=player_type,
         quality=variant.quality,
         same_picture=exact,
+        new_viewer=new_viewer,
     )
 
 
@@ -306,12 +349,29 @@ async def _check(state: BackupState, token: WarmToken, fetch, login: str) -> Non
     usable, in_ads = judge(playlist, token.url)
     if in_ads and not token.in_ads:
         state.stitches[token.player_type] = state.stitches.get(token.player_type, 0) + 1
+        midroll = token.is_midroll(now)
         log.info(
             "backup token is carrying an ad",
             login=login,
             player_type=token.player_type,
             age=round(now - token.born_at, 1),
+            midroll=midroll,
         )
+        if midroll and state.warm.get(token.player_type) is token:
+            # It will carry this pod to its end, minutes for a long break. A new
+            # viewer minted now is through its preroll well before then.
+            token.usable = False
+            del state.warm[token.player_type]
+            state.new_viewer_types.add(token.player_type)
+            state.midroll_retirements += 1
+            log.info(
+                "retiring backup token from a midroll; re-minting as a new viewer",
+                login=login,
+                player_type=token.player_type,
+            )
+            return
+    if in_ads:
+        token.last_ad_at = now
     token.in_ads = in_ads
     token.seen_ads = token.seen_ads or in_ads
     token.usable = usable
@@ -349,10 +409,11 @@ async def find_backups(
     never offered as its own replacement.
 
     All of them, not just the best, because a channel midroll is stitched into
-    every web token at once: the best-ranked one is routinely the first to go
-    dirty at the very poll that needs it, while `autoplay` - never stitched -
-    sits one place down the list. Offering only the best is what held whole
-    breaks on black with a clean token in the pool.
+    every warm token at once: the best-ranked one is routinely the first to go
+    dirty at the very poll that needs it, while another - one still in its
+    preroll gap, or a new viewer already through its preroll - sits further
+    down the list. Offering only the best is what held whole breaks on black
+    with a clean token in the pool.
     """
     now = time.monotonic()
     state.searches += 1
