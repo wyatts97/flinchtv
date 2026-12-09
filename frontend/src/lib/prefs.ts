@@ -8,9 +8,6 @@
  */
 
 const PREFIX = 'flinchtv.'
-// Preferences saved before the JellyTTV -> FlinchTV rename, read when a key has
-// no value under its new name yet.
-const LEGACY_PREFIX = 'jellyttv.'
 
 export const PREF = {
   sidebar: `${PREFIX}ui.sidebar`,
@@ -24,10 +21,7 @@ export const PREF = {
 
 export function readPref<T>(key: string, fallback: T): T {
   try {
-    let raw = localStorage.getItem(key)
-    if (raw === null && key.startsWith(PREFIX)) {
-      raw = localStorage.getItem(LEGACY_PREFIX + key.slice(PREFIX.length))
-    }
+    const raw = localStorage.getItem(key)
     if (raw === null) return fallback
     try {
       return JSON.parse(raw) as T

@@ -88,12 +88,7 @@ async def check_tuner_token(session: AsyncSession, request: Request, key: str | 
     expected = row.tuner_token
     if not expected:
         return
-    # The header was x-jellyttv-key before the rename; tuners set up then still send it.
-    provided = (
-        key
-        or request.headers.get("x-flinchtv-key")
-        or request.headers.get("x-jellyttv-key")
-    )
+    provided = key or request.headers.get("x-flinchtv-key")
     if provided == expected:
         return
     # A logged-in admin can also hit these directly from the UI for debugging.

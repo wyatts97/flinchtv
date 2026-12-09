@@ -103,9 +103,9 @@ Whatever is attempted, verify it empirically: build a minimal tuner host, point 
 client at it, and confirm from Dashboard → Logs that no ffmpeg process starts.
 
 If the profile blocks it, the fallback is the older approach: inject a client
-script that forces hls.js for FlinchTV URLs. Note that this repository already
-tried DOM and script injection in the now-abandoned `jellyfin-plugin-jellyttv`,
-and it broke repeatedly across Jellyfin versions. Treat it as the fallback, not
+script that forces hls.js for FlinchTV URLs. Note that an earlier, now-abandoned
+Jellyfin plugin for this project already tried DOM and script injection, and it
+broke repeatedly across Jellyfin versions. Treat it as the fallback, not
 the plan.
 
 ### If direct play cannot be restored
@@ -131,5 +131,5 @@ provider unchanged is the whole operation. See `JellyfinClient.refresh_guide_now
 
 ## Explicitly out of scope
 
-Reviving `jellyfin-plugin-jellyttv`. It is abandoned. This is a new and much
-smaller plugin whose only job is the tuner host.
+Reviving the earlier DOM-injection plugin. It is abandoned. This is a new and
+much smaller plugin whose only job is the tuner host.

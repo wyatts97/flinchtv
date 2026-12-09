@@ -341,5 +341,5 @@ docker compose up -d
 ```
 
 To keep credentials working across a move, copy **both** the database
-(`data/config/flinchtv.db`, or `jellyttv.db` on an install from before the rename) and
+(`data/config/flinchtv.db`) and
 `data/config/secret.key`.

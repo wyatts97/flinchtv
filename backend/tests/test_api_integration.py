@@ -184,17 +184,6 @@ async def test_tuner_accepts_the_key_via_header(client: httpx.AsyncClient):
     assert response.status_code == 200
 
 
-async def test_tuner_still_accepts_the_header_from_before_the_rename(client: httpx.AsyncClient):
-    settings = await _complete_setup(client)
-    await client.post("/api/logout")
-    client.cookies.clear()
-
-    response = await client.get(
-        "/tuner/playlist.m3u", headers={"X-JellyTTV-Key": settings["tuner_token"]}
-    )
-    assert response.status_code == 200
-
-
 async def test_guide_is_valid_xml_when_empty(client: httpx.AsyncClient):
     settings = await _complete_setup(client)
     response = await client.get(f"/tuner/guide.xml?key={settings['tuner_token']}")

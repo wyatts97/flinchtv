@@ -30,13 +30,8 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter(
-              (key) =>
-                // jellyttv-*: caches from before the rename.
-                (key.startsWith('flinchtv-') || key.startsWith('jellyttv-')) &&
-                key !== SHELL_CACHE &&
-                key !== ASSET_CACHE,
-            )
+            // Every cache on this origin is this worker's: drop all but the current ones.
+            .filter((key) => key !== SHELL_CACHE && key !== ASSET_CACHE)
             .map((key) => caches.delete(key)),
         ),
       )

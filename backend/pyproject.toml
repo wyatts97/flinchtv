@@ -1,7 +1,8 @@
 [project]
 name = "flinchtv"
 version = "0.1.0"
-description = "Bridge Twitch livestreams and VODs into Jellyfin"
+description = "Self-hosted Twitch companion: ad-free player, go-live alerts, VOD archive and Jellyfin Live TV"
+license = "AGPL-3.0-only"
 requires-python = ">=3.12"
 
 [tool.ruff]

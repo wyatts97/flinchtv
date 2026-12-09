@@ -1,8 +1,5 @@
 name: flinchtv
 
-# Every FLINCHTV_* setting below falls back to its JELLYTTV_* name, so a .env
-# written before the rename keeps working unedited.
-
 services:
   flinchtv:
     build:
@@ -14,15 +11,15 @@ services:
     environment:
       FLINCHTV_CONFIG_DIR: /config
       FLINCHTV_MEDIA_ROOT: /media/twitch
-      FLINCHTV_SESSION_SECRET: ${FLINCHTV_SESSION_SECRET:-${JELLYTTV_SESSION_SECRET:?set FLINCHTV_SESSION_SECRET in .env}}
-      FLINCHTV_PUBLIC_BASE_URL: ${FLINCHTV_PUBLIC_BASE_URL:-${JELLYTTV_PUBLIC_BASE_URL:-}}
-      FLINCHTV_LOG_LEVEL: ${FLINCHTV_LOG_LEVEL:-${JELLYTTV_LOG_LEVEL:-INFO}}
-      FLINCHTV_LOG_FORMAT: ${FLINCHTV_LOG_FORMAT:-${JELLYTTV_LOG_FORMAT:-console}}
+      FLINCHTV_SESSION_SECRET: ${FLINCHTV_SESSION_SECRET:?set FLINCHTV_SESSION_SECRET in .env}
+      FLINCHTV_PUBLIC_BASE_URL: ${FLINCHTV_PUBLIC_BASE_URL:-}
+      FLINCHTV_LOG_LEVEL: ${FLINCHTV_LOG_LEVEL:-INFO}
+      FLINCHTV_LOG_FORMAT: ${FLINCHTV_LOG_FORMAT:-console}
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       TZ: ${TZ:-UTC}
     ports:
-      - "${FLINCHTV_PORT:-${JELLYTTV_PORT:-8730}}:8730"
+      - "${FLINCHTV_PORT:-8730}:8730"
     volumes:
       - ${CONFIG_ROOT:-./data/config}:/config
       - ${MEDIA_ROOT:-./data/media}:/media/twitch
@@ -37,7 +34,7 @@ services:
     restart: unless-stopped
     profiles: ["with-caddy"]
     environment:
-      FLINCHTV_DOMAIN: ${FLINCHTV_DOMAIN:-${JELLYTTV_DOMAIN:-localhost}}
+      FLINCHTV_DOMAIN: ${FLINCHTV_DOMAIN:-localhost}
       CADDY_EMAIL: ${CADDY_EMAIL:-}
     ports:
       - "80:80"
