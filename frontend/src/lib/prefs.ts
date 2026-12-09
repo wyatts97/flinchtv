@@ -12,9 +12,9 @@ const PREFIX = 'flinchtv.'
 export const PREF = {
   sidebar: `${PREFIX}ui.sidebar`,
   appIcon: `${PREFIX}ui.appIcon`,
+  theme: `${PREFIX}ui.theme`,
   chatWidth: `${PREFIX}player.chatWidth`,
   chat: `${PREFIX}player.chat`,
-  mode: `${PREFIX}player.mode`,
   muted: `${PREFIX}player.muted`,
   volume: `${PREFIX}player.volume`,
 } as const

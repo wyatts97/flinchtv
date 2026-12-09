@@ -307,7 +307,7 @@ function Callout({
         'flex gap-2.5 rounded-lg border px-3.5 py-3 text-xs leading-relaxed',
         tone === 'warning'
           ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
-          : 'border-jelly-500/30 bg-jelly-500/10 text-jelly-400',
+          : 'border-sky-500/30 bg-sky-500/10 text-sky-300',
       )}
     >
       <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />

@@ -1,9 +1,9 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
-  LayoutDashboard,
+  House,
   ListVideo,
   LogOut,
   Menu,
@@ -21,11 +21,11 @@ import { api } from '@/lib/api'
 import { useDismissableLayer } from '@/lib/a11y'
 import { appIconFiles, useAppIcon } from '@/lib/appIcon'
 import { useUiState } from '@/lib/uiState'
-import { cn } from '@/lib/utils'
+import { cn, formatNumber } from '@/lib/utils'
 import { Button } from './ui'
 
 const NAV = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/', label: 'Home', icon: House, end: true },
   { to: '/watch', label: 'Watch', icon: MonitorPlay, end: false },
   { to: '/channels', label: 'Channels', icon: Tv, end: false },
   { to: '/vods', label: 'VODs', icon: ListVideo, end: false },
@@ -70,18 +70,23 @@ export function Layout({
     },
   })
 
-  const rail = sidebar === 'rail'
   // The player wants every pixel; a settings form does not. Long lines of text
   // are harder to read, so only the watch page gives up the reading measure.
   const fullWidth = location.pathname.startsWith('/watch')
+  // Watching a stream folds the sidebar to its rail, whatever it is set to
+  // elsewhere: the player gets the room, and the setting is left alone.
+  const watching = /^\/watch\/[^/]+/.test(location.pathname)
+  const rail = sidebar === 'rail' || watching
+  const width = rail ? RAIL_WIDTH : EXPANDED_WIDTH
   // One value drives the sidebar and the content offset, so they can never
   // disagree - which is what a hard-coded `lg:pl-60` guaranteed they would.
-  const sidebarWidth = navHidden ? '0rem' : rail ? RAIL_WIDTH : EXPANDED_WIDTH
+  // In glass the sidebar floats, inset by --sidebar-gap on every side.
+  const contentOffset = navHidden ? '0rem' : `calc(${width} + var(--sidebar-gap))`
 
   return (
     <div
       className="flex min-h-screen"
-      style={{ '--sidebar-w': sidebarWidth } as CSSProperties}
+      style={{ '--sidebar-w': contentOffset } as CSSProperties}
     >
       <a
         href="#main"
@@ -94,23 +99,25 @@ export function Layout({
           immersive modes slide it out of the way entirely. */}
       <aside
         aria-label="Main navigation"
-        style={{ width: rail ? RAIL_WIDTH : EXPANDED_WIDTH }}
+        style={{ width }}
         className={cn(
-          'fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-ink-700/70 bg-ink-900 py-5 transition-[width,transform] duration-200 lg:flex',
-          rail ? 'px-2' : 'px-4',
-          navHidden && '-translate-x-full',
+          'panel-surface fixed top-(--sidebar-gap) bottom-(--sidebar-gap) left-(--sidebar-gap) z-30 hidden flex-col rounded-(--r-panel) py-5 transition-[width,transform] duration-200 lg:flex',
+          'simple:border-y-0 simple:border-l-0',
+          rail ? 'px-2' : 'px-3',
+          navHidden && '-translate-x-[calc(100%+var(--sidebar-gap))]',
         )}
       >
         <Brand rail={rail} />
-        <div className="mt-7 flex-1">
+        <div className="mt-7 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto [scrollbar-width:none]">
           <Nav rail={rail} />
+          <LiveNow rail={rail} />
         </div>
         <Footer
           rail={rail}
           connected={connected}
           username={username}
           onLogout={() => logout.mutate()}
-          onToggle={toggleSidebar}
+          onToggle={watching ? undefined : toggleSidebar}
         />
       </aside>
 
@@ -125,7 +132,7 @@ export function Layout({
           <aside
             ref={drawerRef}
             aria-label="Main navigation"
-            className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-ink-700/70 bg-ink-900 px-4 py-5"
+            className="panel-surface absolute inset-y-0 left-0 flex w-64 flex-col px-3 py-5 simple:border-y-0 simple:border-l-0 glass:inset-y-2 glass:left-2 glass:rounded-(--r-panel)"
           >
             <div className="flex items-center justify-between">
               <Brand />
@@ -138,8 +145,9 @@ export function Layout({
                 <X className="size-4" />
               </Button>
             </div>
-            <div className="mt-7 flex-1" onClick={() => setMobileOpen(false)}>
+            <div className="mt-7 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto [scrollbar-width:none]" onClick={() => setMobileOpen(false)}>
               <Nav />
+              <LiveNow />
             </div>
             <Footer
               connected={connected}
@@ -153,7 +161,7 @@ export function Layout({
       {/* Content */}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-[var(--sidebar-w)]">
         {!navHidden && (
-          <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-ink-700/70 bg-ink-950/85 px-4 py-3 backdrop-blur lg:hidden">
+          <header className="panel-surface sticky top-0 z-30 flex items-center gap-3 border-x-0 border-t-0 px-4 py-3 simple:bg-ink-950/85 simple:backdrop-blur lg:hidden">
             <Button
               variant="ghost"
               size="icon"
@@ -175,7 +183,7 @@ export function Layout({
                 ? 'px-3 py-2'
                 : fullWidth
                   ? 'px-3 py-4 sm:px-4 lg:px-6'
-                  : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8',
+                  : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8',
           )}
         >
           {children}
@@ -196,15 +204,18 @@ function Nav({ rail }: { rail?: boolean }) {
           title={rail ? label : undefined}
           className={({ isActive }) =>
             cn(
-              'group relative flex items-center rounded-lg py-2 text-sm transition-colors',
+              'group relative flex items-center rounded-xl py-2.5 text-sm font-medium transition-colors',
               rail ? 'justify-center px-0' : 'gap-3 px-3',
               isActive
-                ? 'bg-twitch-600/15 text-white'
+                ? cn(
+                    'bg-twitch-600/15 text-white',
+                    'glass:bg-linear-to-b glass:from-white/20 glass:to-white/8 glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.22)]',
+                  )
                 : 'text-ink-300 hover:bg-ink-800 hover:text-ink-200',
             )
           }
         >
-          <Icon className="size-4 shrink-0" aria-hidden />
+          <Icon className="size-[18px] shrink-0" aria-hidden />
           {rail ? (
             <>
               <span className="sr-only">{label}</span>
@@ -223,6 +234,59 @@ function Nav({ rail }: { rail?: boolean }) {
   )
 }
 
+/**
+ * Who is live right now, under the navigation: the shortest way into a stream
+ * from anywhere in the app. Avatars alone on the rail.
+ */
+function LiveNow({ rail }: { rail?: boolean }) {
+  const channels = useQuery({ queryKey: ['channels'], queryFn: api.channels, refetchInterval: 60_000 })
+  const live = (channels.data ?? [])
+    .filter((c) => c.is_live && c.enabled && c.live_enabled)
+    .sort((a, b) => (b.live_viewers ?? 0) - (a.live_viewers ?? 0))
+    .slice(0, 8)
+  if (live.length === 0) return null
+
+  return (
+    <div className={cn('flex flex-col gap-0.5', rail && 'items-center gap-2')}>
+      {rail ? (
+        <div className="mb-1 h-px w-8 bg-ink-700" aria-hidden />
+      ) : (
+        <p className="mb-1.5 px-3 text-[11px] font-semibold tracking-wider text-ink-400 uppercase">Live now</p>
+      )}
+      {live.map((c) => (
+        <NavLink
+          key={c.id}
+          to={`/watch/${c.twitch_login}`}
+          title={rail ? `${c.display_name} · ${c.live_game ?? 'live'}` : undefined}
+          className={({ isActive }) =>
+            cn(
+              'flex items-center rounded-xl transition-colors',
+              rail ? 'p-0.5' : 'gap-3 px-3 py-1.5 hover:bg-ink-800',
+              isActive && !rail && 'bg-ink-800',
+            )
+          }
+        >
+          <img
+            src={`/api/channels/${c.id}/avatar`}
+            alt={rail ? c.display_name : ''}
+            loading="lazy"
+            className="size-7 shrink-0 rounded-full bg-ink-700 ring-2 ring-[#d22c3c] ring-offset-2 ring-offset-ink-950 glass:ring-offset-transparent"
+          />
+          {!rail && (
+            <>
+              <span className="min-w-0 flex-1 leading-tight">
+                <span className="block truncate text-[13px] font-semibold text-ink-200">{c.display_name}</span>
+                <span className="block truncate text-xs text-ink-400">{c.live_game ?? 'Live'}</span>
+              </span>
+              <span className="text-xs text-ink-400 tabular-nums">{formatNumber(c.live_viewers)}</span>
+            </>
+          )}
+        </NavLink>
+      ))}
+    </div>
+  )
+}
+
 function Brand({ compact, rail }: { compact?: boolean; rail?: boolean }) {
   const appIcon = useAppIcon()
   return (
@@ -230,11 +294,11 @@ function Brand({ compact, rail }: { compact?: boolean; rail?: boolean }) {
       <img
         src={appIconFiles(appIcon).tile}
         alt="FlinchTV"
-        className="size-8 shrink-0 rounded-lg"
+        className="size-9 shrink-0 rounded-[22.5%] shadow-md shadow-black/30"
       />
       {!compact && !rail && (
         <div className="leading-tight">
-          <p className="text-sm font-semibold text-white">FlinchTV</p>
+          <p className="text-[15px] font-bold tracking-tight text-white">FlinchTV</p>
           <p className="text-xs text-ink-400">Twitch, ad-free</p>
         </div>
       )}

@@ -38,7 +38,8 @@ const QUALITIES = ['best', '1080p', '720p', '480p', '360p', 'worst']
 
 export default function Channels() {
   const queryClient = useQueryClient()
-  const [addOpen, setAddOpen] = useState(false)
+  // Home's "Add channel" button opens this page with ?add.
+  const [addOpen, setAddOpen] = useState(() => new URLSearchParams(window.location.search).has('add'))
   const [editing, setEditing] = useState<Channel | null>(null)
 
   const { data: channels, isLoading } = useQuery({

@@ -10,6 +10,14 @@
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#9146ff" />
     <script>
+      // The look chosen in Settings (src/lib/theme.ts), set before first paint
+      // so the page never flashes the other one. Liquid glass unless chosen.
+      try {
+        var theme = JSON.parse(localStorage.getItem('flinchtv.ui.theme'))
+        document.documentElement.dataset.theme = theme === 'simple' ? 'simple' : 'glass'
+      } catch (e) {
+        document.documentElement.dataset.theme = 'glass'
+      }
       // The app icon chosen in Settings (src/lib/appIcon.ts), applied before the
       // browser fetches the default one.
       try {

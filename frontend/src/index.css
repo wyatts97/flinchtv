@@ -1,4 +1,14 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+/*
+  Two looks, one layout: `simple` (flat tiles) and `glass` (liquid glass, the
+  default). <html data-theme> picks one - set before first paint by index.html,
+  changed in Settings (src/lib/theme.ts). Most of the difference is the
+  variables below; `glass:` and `simple:` style the few places that change shape.
+*/
+@custom-variant glass (&:where([data-theme='glass'], [data-theme='glass'] *));
+@custom-variant simple (&:where([data-theme='simple'], [data-theme='simple'] *));
 
 @theme {
   --color-ink-950: #08090d;
@@ -22,11 +32,78 @@
   --color-twitch-400: #b28aff;
   --color-twitch-500: #a970ff;
   --color-twitch-600: #8b46ff;
-  --color-jelly-400: #35bdea;
-  --color-jelly-500: #00a4dc;
 
-  --font-sans: 'Inter var', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: ui-monospace, 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+/* ------------------------------------------------------------ theme tokens */
+:root {
+  --r-card: 0.875rem;
+  --r-panel: 0;
+  --r-control: 0.625rem;
+  --sidebar-gap: 0rem;
+  --surface-bg: #11121a;
+  --surface-border: #1f2230;
+  --surface-shadow: none;
+  --surface-blur: none;
+  --panel-bg: #0f1017;
+  --panel-border: #1b1d27;
+  --panel-shadow: none;
+  --panel-blur: none;
+  --page-bg: #0b0b12;
+}
+
+[data-theme='glass'] {
+  --r-card: 1.5rem;
+  --r-panel: 1.75rem;
+  --r-control: 9999px;
+  --sidebar-gap: 0.75rem;
+  --surface-bg: linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.035));
+  --surface-border: rgb(255 255 255 / 0.12);
+  --surface-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 18px 48px rgb(0 0 0 / 0.32);
+  --surface-blur: blur(24px) saturate(160%);
+  --panel-bg: linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.04));
+  --panel-border: rgb(255 255 255 / 0.13);
+  --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 24px 60px rgb(0 0 0 / 0.4);
+  --panel-blur: blur(28px) saturate(170%);
+  /* Behind the glass: soft light in the brand purple and two cooler tones. */
+  --page-bg:
+    radial-gradient(55% 45% at 10% 0%, rgb(145 70 255 / 0.42), transparent 70%),
+    radial-gradient(45% 40% at 80% 10%, rgb(255 140 100 / 0.16), transparent 70%),
+    radial-gradient(50% 45% at 90% 85%, rgb(47 91 216 / 0.3), transparent 70%),
+    radial-gradient(45% 40% at 20% 95%, rgb(125 47 107 / 0.3), transparent 70%),
+    #07070d;
+
+  /*
+    The ink greys become tints of white, so everything that paints with them -
+    tiles, rows, hover states, borders - turns translucent with the rest. The
+    text greys get lighter instead: they sit on brighter, busier glass and must
+    still clear 4.5:1 there.
+  */
+  --color-ink-900: rgb(255 255 255 / 0.045);
+  --color-ink-850: rgb(255 255 255 / 0.06);
+  --color-ink-800: rgb(255 255 255 / 0.085);
+  --color-ink-700: rgb(255 255 255 / 0.12);
+  --color-ink-600: rgb(255 255 255 / 0.2);
+  --color-ink-500: rgb(255 255 255 / 0.4);
+  --color-ink-400: #b3b8ca;
+  --color-ink-300: #c6cad8;
+}
+
+/* "Reduce transparency" asks for exactly what glass takes away. */
+@media (prefers-reduced-transparency: reduce) {
+  [data-theme='glass'] {
+    --surface-bg: #171624;
+    --surface-blur: none;
+    --panel-bg: #141320;
+    --panel-blur: none;
+    --color-ink-900: #15141f;
+    --color-ink-850: #1a1926;
+    --color-ink-800: #201f2d;
+    --color-ink-700: #2a2939;
+    --color-ink-600: #383748;
+  }
 }
 
 @layer base {
@@ -37,7 +114,15 @@
   }
 
   body {
-    @apply bg-ink-950 text-ink-200 font-sans antialiased;
+    @apply text-ink-200 font-sans antialiased;
+    background: var(--page-bg);
+    background-attachment: fixed;
+  }
+
+  /* Native dropdown lists ignore translucency: give them a solid colour. */
+  option {
+    background: #15141f;
+    color: #e6e7ee;
   }
 
   ::selection {
@@ -64,7 +149,21 @@
 }
 
 @utility card-surface {
-  @apply bg-ink-900 border border-ink-700/70 rounded-xl;
+  background: var(--surface-bg);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--r-card);
+  box-shadow: var(--surface-shadow);
+  -webkit-backdrop-filter: var(--surface-blur);
+  backdrop-filter: var(--surface-blur);
+}
+
+/* The sidebar, chat and other panels that frame the page. */
+@utility panel-surface {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--panel-shadow);
+  -webkit-backdrop-filter: var(--panel-blur);
+  backdrop-filter: var(--panel-blur);
 }
 
 @keyframes pulse-live {

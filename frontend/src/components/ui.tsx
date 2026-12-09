@@ -18,7 +18,7 @@ export function PageHeader({
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-lg font-semibold text-white">{title}</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-white">{title}</h1>
         {description && <p className="mt-1 text-sm text-ink-400">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
@@ -70,18 +70,30 @@ type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline'
 type ButtonSize = 'sm' | 'md' | 'icon'
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary:
-    'bg-twitch-600 text-white hover:bg-twitch-500 disabled:bg-twitch-600/40 disabled:text-white/60',
-  secondary: 'bg-ink-700 text-ink-200 hover:bg-ink-600 disabled:opacity-50',
+  primary: cnStatic(
+    'bg-twitch-600 font-semibold text-white hover:bg-twitch-500 disabled:bg-twitch-600/40 disabled:text-white/60',
+    'glass:bg-linear-to-b glass:from-[#a66bff] glass:to-[#8136f2] glass:hover:from-[#b27dff] glass:hover:to-[#8d45f7]',
+    'glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),0_8px_24px_rgb(145_70_255/0.35)]',
+  ),
+  secondary: cnStatic(
+    'bg-ink-700 text-ink-200 hover:bg-ink-600 disabled:opacity-50',
+    'glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.16)]',
+  ),
   ghost: 'bg-transparent text-ink-300 hover:bg-ink-800 hover:text-ink-200 disabled:opacity-50',
-  outline:
+  outline: cnStatic(
     'bg-transparent border border-ink-600 text-ink-200 hover:border-twitch-500 hover:text-white disabled:opacity-50',
+    'glass:bg-ink-800 glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.16)] glass:hover:bg-ink-700',
+  ),
   danger: 'bg-rose-600/90 text-white hover:bg-rose-500 disabled:opacity-50',
 }
 
+function cnStatic(...parts: string[]) {
+  return parts.join(' ')
+}
+
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3 text-xs gap-1.5',
-  md: 'h-10 px-4 text-sm gap-2',
+  sm: 'h-8 px-3 text-xs gap-1.5 glass:px-3.5',
+  md: 'h-10 px-4 text-sm gap-2 glass:px-5',
   icon: 'h-9 w-9 justify-center',
 }
 
@@ -100,7 +112,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center rounded-lg font-medium transition-colors select-none',
+        'inline-flex items-center rounded-(--r-control) font-medium transition-colors select-none',
         'disabled:cursor-not-allowed',
         BUTTON_VARIANTS[variant],
         BUTTON_SIZES[size],
@@ -151,7 +163,7 @@ export function CardHeader({
       )}
     >
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold text-white">{title}</h2>
+        <h2 className="text-[15px] font-semibold text-white">{title}</h2>
         {description && <p className="mt-1 text-xs text-ink-400">{description}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -170,7 +182,7 @@ export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTML
       <input
         ref={ref}
         className={cn(
-          'h-10 w-full rounded-lg border border-ink-600 bg-ink-850 px-3 text-sm text-ink-200',
+          'h-10 w-full rounded-(--r-control) border border-ink-600 bg-ink-850 px-3 text-sm text-ink-200 glass:px-4',
           'placeholder:text-ink-400 transition-colors hover:border-ink-400/60',
           'focus:border-twitch-500 disabled:opacity-60',
           className,
@@ -187,7 +199,7 @@ export const Select = forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<H
       <select
         ref={ref}
         className={cn(
-          'h-10 w-full appearance-none rounded-lg border border-ink-600 bg-ink-850 px-3 text-sm',
+          'h-10 w-full appearance-none rounded-(--r-control) border border-ink-600 bg-ink-850 px-3 text-sm glass:px-4',
           'text-ink-200 transition-colors hover:border-ink-400/60 focus:border-twitch-500',
           className,
         )}
@@ -253,8 +265,10 @@ export function Toggle({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cn(
-          'relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50',
-          checked ? 'bg-twitch-600' : 'bg-ink-600',
+          'relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50',
+          checked
+            ? 'bg-twitch-600 glass:bg-linear-to-b glass:from-[#a66bff] glass:to-[#8136f2] glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]'
+            : 'bg-ink-600',
         )}
       >
         {/*
@@ -265,8 +279,8 @@ export function Toggle({
         */}
         <span
           className={cn(
-            'absolute top-0.5 left-0 size-4 rounded-full bg-white transition-transform',
-            checked ? 'translate-x-4.5' : 'translate-x-0.5',
+            'absolute top-0.5 left-0 size-5 rounded-full bg-white shadow-sm transition-transform',
+            checked ? 'translate-x-5.5' : 'translate-x-0.5',
           )}
         />
       </button>
@@ -283,7 +297,7 @@ const BADGE_TONES: Record<BadgeTone, string> = {
   success: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
   warning: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
   danger: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
-  info: 'bg-jelly-500/15 text-jelly-400 border border-jelly-500/30',
+  info: 'bg-sky-500/15 text-sky-300 border border-sky-500/30',
 }
 
 export function Badge({
@@ -298,7 +312,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium',
+        'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium glass:rounded-full glass:px-2.5',
         BADGE_TONES[tone],
         className,
       )}
@@ -308,12 +322,18 @@ export function Badge({
   )
 }
 
-export function LiveBadge() {
+export function LiveBadge({ className }: { className?: string }) {
   return (
-    <Badge tone="live">
-      <span className="live-dot size-1.5 rounded-full bg-rose-400" />
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-md bg-[#d22c3c] px-2 py-0.5 text-[11px] font-bold tracking-wide text-white',
+        'glass:rounded-full glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]',
+        className,
+      )}
+    >
+      <span className="live-dot size-1.5 rounded-full bg-white" />
       LIVE
-    </Badge>
+    </span>
   )
 }
 
@@ -356,7 +376,7 @@ export function Modal({
   if (!open) return null
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 sm:items-center"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 glass:bg-black/45 glass:backdrop-blur-sm sm:items-center"
       onMouseDown={(event) => {
         // Only a click on the backdrop itself, never one that started inside
         // the panel and drifted out (a text selection, say).
@@ -471,7 +491,7 @@ export function CopyRow({ label, value }: { label: string; value: string }) {
     <div className="flex flex-col gap-1.5">
       <span className="text-xs font-medium text-ink-300">{label}</span>
       <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 font-mono text-xs text-ink-200">
+        <code className="min-w-0 flex-1 truncate rounded-(--r-control) border border-ink-700 bg-ink-850 px-3 py-2 font-mono text-xs text-ink-200 glass:px-4">
           {value}
         </code>
         <Button

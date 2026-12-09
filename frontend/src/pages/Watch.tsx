@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, MessageSquare, MessageSquareOff, Radio, Tv, Users } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, Bell, BellOff, ExternalLink, MessageSquare, MessageSquareOff, Radio, Tv, Users } from 'lucide-react'
 import { api } from '@/lib/api'
-import type { Channel, WatchMode } from '@/lib/types'
+import type { Channel } from '@/lib/types'
 import { LivePlayer } from '@/components/LivePlayer'
 import {
   Badge,
@@ -89,7 +89,7 @@ function WatchIndex() {
               <Link
                 key={channel.id}
                 to={`/watch/${channel.twitch_login}`}
-                className="flex items-center gap-3 rounded-lg border border-ink-700/70 bg-ink-900 px-3 py-2.5 hover:border-ink-600"
+                className="card-surface flex items-center gap-3 px-3 py-2.5 hover:border-ink-600"
               >
                 <img
                   src={`/api/channels/${channel.id}/avatar`}
@@ -111,7 +111,7 @@ function LiveTile({ channel }: { channel: Channel }) {
   return (
     <Link
       to={`/watch/${channel.twitch_login}`}
-      className="group overflow-hidden rounded-lg border border-ink-700/70 bg-ink-850 transition-colors hover:border-twitch-500/60"
+      className="group card-surface overflow-hidden transition-colors hover:border-twitch-500/60"
     >
       <div className="relative">
         <img
@@ -146,9 +146,6 @@ function WatchChannel({ login }: { login: string }) {
   const queryClient = useQueryClient()
   const { theater, setTheater, setImmersive } = useUiState()
   const compact = useMediaQuery(COMPACT_QUERY)
-  const [mode, setMode] = useState<WatchMode>(() =>
-    readEnumPref(PREF.mode, 'bridged', ['bridged', 'adfree']),
-  )
   const [chat, setChat] = useState<'on' | 'off'>(() => readEnumPref(PREF.chat, 'on', ['on', 'off']))
   // Null until the viewer drags it, so the default can follow the layout.
   const [chatWidthPref, setChatWidthPref] = useState<number | null>(() => {
@@ -175,10 +172,6 @@ function WatchChannel({ login }: { login: string }) {
   })
   const channels = useQuery({ queryKey: ['channels'], queryFn: api.channels, refetchInterval: 60_000 })
 
-  const changeMode = useCallback((next: WatchMode) => {
-    setMode(next)
-    writePref(PREF.mode, next)
-  }, [])
   const toggleChat = () => {
     const next = chat === 'on' ? 'off' : 'on'
     setChat(next)
@@ -202,6 +195,12 @@ function WatchChannel({ login }: { login: string }) {
     },
     [defaultChatWidth],
   )
+  // Go-live alerts for this channel: the same switch as the bell on Channels.
+  const tracked = channels.data?.find((c) => c.twitch_login === login)
+  const toggleAlerts = useMutation({
+    mutationFn: () => api.updateChannel(tracked!.id, { notify_enabled: !tracked!.notify_enabled }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['channels'] }),
+  })
   const onOffline = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['watch', login] })
   }, [queryClient, login])
@@ -236,18 +235,34 @@ function WatchChannel({ login }: { login: string }) {
 
   return (
     <div className={cn('space-y-4', (theater || compact) && 'space-y-2')} style={layoutVars}>
+      {/* Glass: the stream's own colours, blurred, light the page around it. */}
+      {channel.is_live && (
+        <img
+          src={channel.thumbnail_url}
+          alt=""
+          aria-hidden
+          className="pointer-events-none fixed inset-0 -z-10 hidden size-full scale-110 object-cover opacity-35 blur-3xl saturate-150 glass:block"
+        />
+      )}
       <div className={cn('flex items-center gap-3', theater && 'hidden')}>
         <Link
           to="/watch"
-          className="grid size-8 place-items-center rounded-lg text-ink-300 hover:bg-ink-800 hover:text-white"
+          className="grid size-9 place-items-center rounded-(--r-control) text-ink-300 hover:bg-ink-800 hover:text-white"
           aria-label="All channels"
         >
           <ArrowLeft className="size-4" />
         </Link>
-        <img src={channel.avatar_url} alt="" className="size-9 rounded-full bg-ink-700" />
+        <img
+          src={channel.avatar_url}
+          alt=""
+          className={cn(
+            'size-10 rounded-full bg-ink-700',
+            channel.is_live && 'ring-2 ring-[#d22c3c] ring-offset-2 ring-offset-ink-950 glass:ring-offset-transparent',
+          )}
+        />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h1 className="truncate text-base font-semibold text-white">{channel.display_name}</h1>
+            <h1 className="truncate text-lg font-bold tracking-tight text-white">{channel.display_name}</h1>
             {channel.is_live ? <LiveBadge /> : <Badge>Offline</Badge>}
           </div>
           {channel.is_live && (
@@ -261,14 +276,34 @@ function WatchChannel({ login }: { login: string }) {
             </p>
           )}
         </div>
-        <button
-          type="button"
-          onClick={toggleChat}
-          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-ink-300 hover:bg-ink-800 hover:text-white"
-        >
-          {chat === 'on' ? <MessageSquareOff className="size-4" /> : <MessageSquare className="size-4" />}
-          <span className="hidden sm:inline">{chat === 'on' ? 'Hide chat' : 'Show chat'}</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {tracked && (
+            <button
+              type="button"
+              aria-pressed={tracked.notify_enabled}
+              onClick={() => toggleAlerts.mutate()}
+              disabled={toggleAlerts.isPending}
+              title={tracked.notify_enabled ? 'Go-live alerts are on for this channel' : 'Go-live alerts are off for this channel'}
+              className={WATCH_ACTION}
+            >
+              {tracked.notify_enabled ? <Bell className="size-4" /> : <BellOff className="size-4" />}
+              <span className="hidden md:inline">{tracked.notify_enabled ? 'Alerts on' : 'Alerts off'}</span>
+            </button>
+          )}
+          <a
+            href={`https://www.twitch.tv/${encodeURIComponent(login)}`}
+            target="_blank"
+            rel="noreferrer"
+            className={WATCH_ACTION}
+          >
+            <ExternalLink className="size-4" />
+            <span className="hidden md:inline">Twitch</span>
+          </a>
+          <button type="button" onClick={toggleChat} className={WATCH_ACTION}>
+            {chat === 'on' ? <MessageSquareOff className="size-4" /> : <MessageSquare className="size-4" />}
+            <span className="hidden sm:inline">{chat === 'on' ? 'Hide chat' : 'Show chat'}</span>
+          </button>
+        </div>
       </div>
 
       <div
@@ -289,8 +324,6 @@ function WatchChannel({ login }: { login: string }) {
               key={login}
               login={login}
               title={channel.display_name}
-              mode={mode}
-              onModeChange={changeMode}
               poster={channel.thumbnail_url}
               onOffline={onOffline}
               chatOpen={chat === 'on'}
@@ -315,7 +348,7 @@ function WatchChannel({ login }: { login: string }) {
             />
             <aside
               className={cn(
-                'overflow-hidden rounded-xl border border-ink-700/70 bg-ink-900',
+                'panel-surface overflow-hidden rounded-(--r-card)',
                 compact ? 'h-[calc(100dvh-var(--chrome-h))]' : 'h-[60vh] lg:h-[calc(100dvh-var(--chrome-h))]',
               )}
             >
@@ -338,7 +371,7 @@ function WatchChannel({ login }: { login: string }) {
               <Link
                 key={c.id}
                 to={`/watch/${c.twitch_login}`}
-                className="group w-52 shrink-0 overflow-hidden rounded-lg border border-ink-700/70 bg-ink-850 hover:border-twitch-500/60"
+                className="group card-surface w-56 shrink-0 overflow-hidden hover:border-twitch-500/60"
               >
                 <div className="relative">
                   <img
@@ -349,8 +382,8 @@ function WatchChannel({ login }: { login: string }) {
                   />
                   <PlayOverlay />
                 </div>
-                <div className="p-2">
-                  <p className="truncate text-xs font-medium text-white">{c.display_name}</p>
+                <div className="p-2.5">
+                  <p className="truncate text-[13px] font-semibold text-white">{c.display_name}</p>
                   <p className="truncate text-xs text-ink-400">{c.live_game ?? c.live_title ?? ''}</p>
                 </div>
               </Link>
@@ -370,7 +403,7 @@ function OfflinePanel({
   message: string
 }) {
   return (
-    <div className="grid aspect-video w-full place-items-center rounded-xl border border-ink-700/70 bg-ink-900 p-6 text-center">
+    <div className="card-surface grid aspect-video w-full place-items-center p-6 text-center">
       <div className="space-y-3">
         <img src={channel.avatar_url} alt="" className="mx-auto size-16 rounded-full bg-ink-700 opacity-80" />
         <p className="text-sm text-ink-300">{message}</p>
@@ -382,6 +415,11 @@ function OfflinePanel({
   )
 }
 
+
+const WATCH_ACTION = cn(
+  'inline-flex h-9 items-center gap-1.5 rounded-(--r-control) px-3 text-xs font-medium text-ink-300 transition-colors hover:bg-ink-800 hover:text-white disabled:opacity-60',
+  'glass:border glass:border-white/12 glass:bg-white/6 glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.14)] glass:hover:bg-white/12',
+)
 
 function clampChatWidth(width: number): number {
   if (!Number.isFinite(width)) return CHAT_DEFAULT_WIDTH

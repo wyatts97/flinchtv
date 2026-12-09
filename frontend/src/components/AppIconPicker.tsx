@@ -10,7 +10,7 @@ export function AppIconPicker() {
   const selected = useAppIcon()
 
   return (
-    <div role="radiogroup" aria-label="App icon" className="grid gap-3 sm:grid-cols-2">
+    <div role="radiogroup" aria-label="App icon" className="grid gap-3 @xl:grid-cols-2">
       {APP_ICONS.map((icon) => {
         const checked = icon === selected
         const label = APP_ICON_LABELS[icon]

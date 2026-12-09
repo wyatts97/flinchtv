@@ -21,6 +21,11 @@ import { api, watchPlaylistUrl } from '@/lib/api'
 import { PREF, readPref, writePref } from '@/lib/prefs'
 import { isIos } from '@/lib/push'
 import type { WatchMode } from '@/lib/types'
+
+// Full quality, with ad breaks switched to a clean copy of the stream. The
+// 360p "adfree" source is no longer offered: breaks are covered at full
+// quality now, so it only ever made the picture worse.
+const MODE: WatchMode = 'bridged'
 import { useUiState } from '@/lib/uiState'
 import { cn } from '@/lib/utils'
 
@@ -145,8 +150,6 @@ function bufferedPastHole(video: HTMLVideoElement): number | null {
 export function LivePlayer({
   login,
   title,
-  mode,
-  onModeChange,
   poster,
   onOffline,
   chatOpen,
@@ -155,8 +158,6 @@ export function LivePlayer({
   login: string
   /** Shown on the lock screen and in Control Center. */
   title?: string
-  mode: WatchMode
-  onModeChange: (mode: WatchMode) => void
   poster?: string
   onOffline?: () => void
   /** Theater mode hides the page's own chat button, so the player offers one. */
@@ -205,11 +206,11 @@ export function LivePlayer({
     networkRetries.current = 0
     // Picking a source is asking to watch it.
     userPaused.current = false
-  }, [login, mode])
+  }, [login])
 
   const status = useQuery({
-    queryKey: ['watch-status', login, mode],
-    queryFn: () => api.watchStatus(login, mode),
+    queryKey: ['watch-status', login, MODE],
+    queryFn: () => api.watchStatus(login, MODE),
     refetchInterval: 2_000,
     enabled: phase === 'playing' || phase === 'buffering',
   })
@@ -218,9 +219,13 @@ export function LivePlayer({
   // ordinary stall: the source is being switched underneath the player.
   const inAdBreak = useRef(false)
   const wasInAdBreak = useRef(false)
+  // Breaks covered since this stream opened, for the ad status in the controls.
+  const [breaksSkipped, setBreaksSkipped] = useState(0)
+  useEffect(() => setBreaksSkipped(0), [login])
   useEffect(() => {
     const active = status.data?.in_ad_break ?? false
     inAdBreak.current = active
+    if (active && !wasInAdBreak.current) setBreaksSkipped((n) => n + 1)
     if (wasInAdBreak.current && !active) {
       // The break is over. Switching sources costs a little latency each time;
       // if it added up, rejoin the live edge rather than drifting behind.
@@ -237,7 +242,7 @@ export function LivePlayer({
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
-    const src = watchPlaylistUrl(login, mode)
+    const src = watchPlaylistUrl(login, MODE)
     let disposed = false
     let lastMediaRecovery = 0
     let retryTimer: number | undefined
@@ -378,7 +383,7 @@ export function LivePlayer({
       video.removeAttribute('src')
       video.load()
     }
-  }, [login, mode, generation, rebuild, offScreen])
+  }, [login, generation, rebuild, offScreen])
 
   // ------------------------------------------------------ freeze frame
   // Copies the picture aside once a second while real content plays, so a
@@ -413,7 +418,7 @@ export function LivePlayer({
       }
     }, FREEZE_FRAME_SAMPLE_MS)
     return () => window.clearInterval(timer)
-  }, [login, mode])
+  }, [login])
 
   // ------------------------------------------------------ media element state
   useEffect(() => {
@@ -783,7 +788,9 @@ export function LivePlayer({
       ref={containerRef}
       className={cn(
         'group relative aspect-video w-full overflow-hidden bg-black',
-        fullscreen ? 'rounded-none' : 'rounded-xl',
+        fullscreen
+          ? 'rounded-none'
+          : 'rounded-(--r-card) glass:shadow-[0_30px_80px_rgb(0_0_0/0.45),inset_0_0_0_1px_rgb(255_255_255/0.1)]',
         // Theater fills the window rather than overflowing it: the aspect ratio
         // still drives the width, but never past the viewport height.
         theater && 'mx-auto max-h-[calc(100vh-2rem)] w-auto max-w-full rounded-none',
@@ -868,7 +875,9 @@ export function LivePlayer({
       {/* Control bar */}
       <div
         className={cn(
-          'absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-3 pb-2.5 pt-10 transition-opacity duration-200',
+          'absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/40 to-transparent px-3 pt-10 pb-2.5 transition-opacity duration-200',
+          // Glass: a floating capsule instead of a shade across the picture.
+          'glass:inset-x-3 glass:bottom-3 glass:rounded-full glass:border glass:border-white/14 glass:bg-black/40 glass:bg-none glass:px-1.5 glass:py-1 glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_12px_32px_rgb(0_0_0/0.35)] glass:backdrop-blur-xl glass:backdrop-saturate-150',
           showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
       >
@@ -915,7 +924,7 @@ export function LivePlayer({
               <select
                 value={currentLevel}
                 onChange={(event) => changeLevel(Number(event.target.value))}
-                className="cursor-pointer appearance-none rounded bg-white/10 px-1.5 py-1 text-xs font-medium tabular-nums text-white hover:bg-white/20 focus-visible:ring-1 [&>option]:bg-ink-900"
+                className="cursor-pointer appearance-none rounded-(--r-control) bg-white/10 px-2 py-1 text-xs font-medium text-white tabular-nums hover:bg-white/20 focus-visible:ring-1 glass:px-2.5"
                 title="Quality"
               >
                 <option value={-1}>Auto{height ? ` (${height}p)` : ''}</option>
@@ -933,7 +942,7 @@ export function LivePlayer({
               </span>
             )
           )}
-          <ModeSwitch mode={mode} onChange={onModeChange} />
+          <AdStatus active={adBreak} skipped={breaksSkipped} />
           {pipSupported && (
             <IconButton label="Picture-in-picture" onClick={togglePip}>
               <PictureInPicture2 className="size-5" />
@@ -974,37 +983,34 @@ function IconButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="grid size-9 place-items-center rounded-md text-white/90 transition-colors hover:bg-white/10 hover:text-white"
+      className="grid size-9 place-items-center rounded-(--r-control) text-white/90 transition-colors hover:bg-white/10 hover:text-white"
     >
       {children}
     </button>
   )
 }
 
-function ModeSwitch({ mode, onChange }: { mode: WatchMode; onChange: (mode: WatchMode) => void }) {
+/**
+ * Ad blocking, made visible: a quiet "Ad-free" while the stream plays, a count
+ * once breaks have been skipped, and a different look while one is.
+ */
+function AdStatus({ active, skipped }: { active: boolean; skipped: number }) {
+  const label = active
+    ? 'Skipping ad break'
+    : skipped > 0
+      ? `Ad-free · ${skipped} ${skipped === 1 ? 'break' : 'breaks'} skipped`
+      : 'Ad-free'
   return (
-    <div className="flex rounded-md bg-white/10 p-0.5 text-xs font-medium" role="radiogroup" aria-label="Source">
-      {(
-        [
-          ['bridged', 'Best', 'Full quality; ad breaks switch to an ad-free source'],
-          ['adfree', '360p ad-free', "Twitch's never-ad-stitched source, capped at 360p"],
-        ] as const
-      ).map(([value, label, hint]) => (
-        <button
-          key={value}
-          type="button"
-          role="radio"
-          aria-checked={mode === value}
-          title={hint}
-          onClick={() => mode !== value && onChange(value)}
-          className={cn(
-            'rounded px-2 py-1 transition-colors',
-            mode === value ? 'bg-twitch-600 text-white' : 'text-white/75 hover:text-white',
-          )}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+    <span
+      title="Ad breaks are replaced with a clean copy of the stream"
+      className={cn(
+        'hidden h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold sm:inline-flex',
+        active ? 'bg-emerald-500/90 text-white' : 'bg-emerald-400/15 text-emerald-200',
+        'glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.18)]',
+      )}
+    >
+      <ShieldCheck className="size-3.5" aria-hidden />
+      {label}
+    </span>
   )
 }
