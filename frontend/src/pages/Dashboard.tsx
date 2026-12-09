@@ -39,6 +39,8 @@ export default function Home() {
 
   const live = [...data.live].sort((a, b) => (b.viewers ?? 0) - (a.viewers ?? 0))
   const [featured, ...others] = live
+  // Up to four sit beside the featured stream on wide screens (or under it, two
+  // to a row, on tablets); anyone past that gets a smaller tile further down.
   const beside = others.slice(0, 4)
   const more = others.slice(4)
   const diskUsedPct = data.disk.total ? (data.disk.used / data.disk.total) * 100 : 0
@@ -54,10 +56,7 @@ export default function Home() {
         actions={
           <Link
             to="/channels?add"
-            className={cn(
-              'inline-flex h-10 items-center gap-2 rounded-(--r-control) bg-twitch-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-twitch-500',
-              'glass:bg-linear-to-b glass:from-[#a66bff] glass:to-[#8136f2] glass:px-5 glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),0_8px_24px_rgb(145_70_255/0.35)]',
-            )}
+            className={cn(PRIMARY_ACTION, 'h-10 px-4 glass:px-5')}
           >
             <Plus className="size-4" aria-hidden /> Add channel
           </Link>
@@ -67,18 +66,26 @@ export default function Home() {
       <SetupWarnings data={data} />
 
       {featured ? (
-        <section aria-label="Live now" className="grid gap-5 lg:grid-cols-3">
-          <Featured channel={featured} />
-          {beside.length > 0 && (
-            <div className="flex flex-col gap-3">
-              <h2 className="text-[13px] font-semibold text-ink-400">Also live</h2>
-              {beside.map((channel) => (
-                <LiveRow key={channel.id} channel={channel} />
-              ))}
-            </div>
-          )}
+        <section aria-label="Live now" className="space-y-5">
+          {/* Side by side only once there is room for both: below xl (an iPad in
+              landscape, say) a side column squeezes the titles to a few letters,
+              so the others go underneath, two to a row. items-start keeps either
+              column from stretching to the other's height. */}
+          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
+            <Featured channel={featured} />
+            {beside.length > 0 && (
+              <div>
+                <h2 className="mb-3 text-[13px] font-semibold text-ink-400">Also live</h2>
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-1">
+                  {beside.map((channel) => (
+                    <LiveRow key={channel.id} channel={channel} />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
           {more.length > 0 && (
-            <div className="grid gap-4 sm:grid-cols-2 lg:col-span-3 xl:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
               {more.map((channel) => (
                 <LiveCard key={channel.id} channel={channel} />
               ))}
@@ -165,49 +172,48 @@ export default function Home() {
   )
 }
 
-/** The most-watched live channel, large, with the way in front and centre. */
+/**
+ * The most-watched live channel, large. Only the live badge sits on the
+ * picture; who it is, what it is and the way in are underneath it.
+ */
 function Featured({ channel }: { channel: LiveChannel }) {
   return (
     <Link
       to={`/watch/${channel.login}`}
       className={cn(
-        'group relative block aspect-video overflow-hidden rounded-(--r-card) bg-ink-800 lg:col-span-2',
-        'glass:shadow-[0_30px_70px_rgb(0_0_0/0.45),inset_0_0_0_1px_rgb(255_255_255/0.12)]',
+        'group card-surface block overflow-hidden transition-colors hover:border-twitch-500/60',
+        'glass:shadow-[0_30px_70px_rgb(0_0_0/0.4),inset_0_1px_0_rgb(255_255_255/0.12)]',
       )}
     >
-      <img src={channel.thumbnail_url} alt="" className="absolute inset-0 size-full object-cover" />
-      <span
-        aria-hidden
-        className="absolute inset-0 bg-linear-to-b from-transparent from-40% to-black/90 glass:to-black/60"
-      />
-      <span className="absolute top-4 left-4 flex items-center gap-2">
-        <LiveBadge />
-        <span className="rounded-md bg-black/70 px-2 py-0.5 text-xs font-semibold text-white glass:rounded-full glass:border glass:border-white/20 glass:bg-white/12 glass:backdrop-blur-md">
-          {formatNumber(channel.viewers)} watching
-        </span>
-      </span>
-      <span
-        className={cn(
-          'absolute inset-x-0 bottom-0 flex items-end gap-5 p-5 sm:p-7',
-          'glass:inset-x-4 glass:bottom-4 glass:items-center glass:rounded-[1.25rem] glass:border glass:border-white/14 glass:bg-black/35 glass:p-4 glass:pl-5 glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.2)] glass:backdrop-blur-xl glass:backdrop-saturate-150 sm:glass:p-4 sm:glass:pl-5',
-        )}
-      >
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2.5 text-sm text-ink-200">
-            <img src={channel.avatar_url} alt="" className="size-7 rounded-full bg-ink-700" />
-            <span className="truncate">
-              <span className="font-semibold text-white">{channel.display_name}</span>
-              {channel.game && ` · ${channel.game}`} · {formatUptime(channel.started_at)}
-            </span>
+      <div className="relative aspect-video bg-ink-800">
+        <img src={channel.thumbnail_url} alt="" className="absolute inset-0 size-full object-cover" />
+        <PlayOverlay />
+        <span className="absolute top-3 left-3 flex items-center gap-2 sm:top-4 sm:left-4">
+          <LiveBadge />
+          <span className="rounded-md bg-black/70 px-2 py-0.5 text-xs font-semibold text-white glass:rounded-full glass:border glass:border-white/20 glass:bg-black/35 glass:backdrop-blur-md">
+            {formatNumber(channel.viewers)} watching
           </span>
-          <span className="mt-2 line-clamp-2 text-xl font-bold tracking-tight text-white sm:text-2xl">
+        </span>
+      </div>
+      <div className="flex items-center gap-4 p-4 sm:px-5">
+        <img
+          src={channel.avatar_url}
+          alt=""
+          className="size-11 shrink-0 rounded-full bg-ink-700 ring-2 ring-[#d22c3c] ring-offset-2 ring-offset-ink-950 glass:ring-offset-transparent"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-lg font-bold tracking-tight text-white" title={channel.title ?? undefined}>
             {channel.title ?? 'Untitled stream'}
-          </span>
-        </span>
-        <span className="hidden h-11 shrink-0 items-center gap-2 rounded-(--r-control) bg-white px-5 text-sm font-bold text-ink-950 shadow-lg transition-transform group-hover:scale-105 sm:inline-flex">
+          </p>
+          <p className="truncate text-sm text-ink-300">
+            <span className="font-semibold text-ink-200">{channel.display_name}</span>
+            {channel.game && ` · ${channel.game}`} · {formatUptime(channel.started_at)}
+          </p>
+        </div>
+        <span className={cn(PRIMARY_ACTION, 'hidden h-10 shrink-0 px-5 sm:inline-flex')}>
           <Play className="size-4 fill-current" aria-hidden /> Watch
         </span>
-      </span>
+      </div>
     </Link>
   )
 }
@@ -218,13 +224,13 @@ function LiveRow({ channel }: { channel: LiveChannel }) {
       to={`/watch/${channel.login}`}
       className="group -mx-2 flex gap-3 rounded-2xl p-2 transition-colors hover:bg-ink-800 glass:mx-0 glass:card-surface glass:hover:bg-ink-700"
     >
-      <span className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-xl bg-ink-800">
+      <span className="relative aspect-video w-36 shrink-0 overflow-hidden rounded-xl bg-ink-800">
         <img src={channel.thumbnail_url} alt="" className="size-full object-cover" loading="lazy" />
         <span className="absolute bottom-1.5 left-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] font-semibold text-white">
           {formatNumber(channel.viewers)}
         </span>
       </span>
-      <span className="min-w-0 py-0.5">
+      <span className="min-w-0 flex-1 py-0.5">
         <span className="block truncate text-sm font-semibold text-white">{channel.display_name}</span>
         <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-ink-300">
           {channel.title ?? 'Untitled stream'}
@@ -253,6 +259,11 @@ function LiveCard({ channel }: { channel: LiveChannel }) {
     </Link>
   )
 }
+
+const PRIMARY_ACTION = cn(
+  'inline-flex items-center gap-2 rounded-(--r-control) bg-twitch-600 text-sm font-semibold text-white transition-colors hover:bg-twitch-500',
+  'glass:bg-linear-to-b glass:from-[#a66bff] glass:to-[#8136f2] glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.35),0_8px_24px_rgb(145_70_255/0.35)]',
+)
 
 function SetupWarnings({ data }: { data: DashboardData }) {
   const warnings: string[] = []
