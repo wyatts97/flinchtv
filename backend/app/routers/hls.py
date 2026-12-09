@@ -272,7 +272,7 @@ def _make_backup_finder(
             state=state,
             fetch=_fetch_playlist,
             user_token=settings.twitch_user_token,
-            device_id=settings.twitch_device_id,
+            # No device id: each backup is minted as a viewer of its own.
             full_quality_only=full_quality_only,
             # What the session is serving, so the search can match its picture.
             native_url=native_url,

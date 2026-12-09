@@ -108,7 +108,19 @@ def test_the_full_ladder_types_are_tried_before_the_preview_tiers():
     order = adblock.BACKUP_PLAYER_TYPES
     assert order.index("embed") < order.index("picture-by-picture")
     assert order.index("popout") < order.index("autoplay")
+    assert order.index("ios") < order.index("autoplay")
+    assert order.index("ps5") < order.index("autoplay")
     assert {"autoplay", "picture-by-picture"} == adblock.LOW_QUALITY_PLAYER_TYPES
+
+
+def test_app_sources_ask_for_the_channel_player_as_that_app():
+    """`ios` and `ps5` are pool keys, not player types Twitch knows."""
+    from app.services import twitch_playback
+
+    assert twitch_playback.token_variables("ios") == ("site", "ios")
+    assert twitch_playback.token_variables("ps5") == ("site", "ps5")
+    assert twitch_playback.token_variables("autoplay") == ("autoplay", "android")
+    assert twitch_playback.token_variables("embed") == ("embed", "web")
 
 
 # --------------------------------------------------------------- the search
@@ -167,6 +179,8 @@ def full_ladders() -> dict[str, list]:
     return {
         "embed": [variant(1080, player_type="embed")],
         "popout": [variant(1080, player_type="popout")],
+        "ios": [variant(1080, player_type="ios")],
+        "ps5": [variant(1080, player_type="ps5")],
         "autoplay": [variant(360, 30.0, player_type="autoplay")],
         "picture-by-picture": [variant(360, 30.0, player_type="picture-by-picture")],
     }
@@ -236,7 +250,8 @@ async def test_a_token_that_has_had_its_preroll_beats_a_fresh_one(monkeypatch):
     # Once the full-quality tokens have proven themselves too, picture wins.
     season(state)
     found = await refresh(state, fetch)
-    assert found.player_type == "embed"
+    assert found.player_type == adblock.BACKUP_PLAYER_TYPES[0]
+    assert found.player_type not in adblock.LOW_QUALITY_PLAYER_TYPES
 
 
 async def test_a_token_is_seasoned_by_playing_out_its_preroll(monkeypatch):
@@ -326,13 +341,39 @@ async def test_the_active_backup_is_never_offered_as_its_own_replacement(monkeyp
     assert second is not None and second.url != first.url
 
 
-async def test_a_token_caught_in_a_midroll_is_re_minted_as_a_new_viewer(monkeypatch):
-    """A midroll lands on every warm token and stays for the whole pod.
+async def test_a_token_caught_in_a_midroll_is_kept_and_offered_again_once_clean(monkeypatch):
+    """A midroll lands on every warm token; each is kept and re-checked.
 
-    Kept, the pool sat dirty for a three-minute break and the break was held on
-    black from start to finish. Retired and re-minted under a device id Twitch
-    has not seen, the type is given a short preroll instead of the running pod.
+    Re-minting it as a new viewer used to buy a short preroll instead of the
+    running pod. By December 2026 a newcomer joined the running break from its
+    first fetch, so a new session only bought another ad: the token that sits
+    through its own pod is the one that comes back first.
     """
+    minted = fake_masters(full_ladders(), monkeypatch)
+    answer = {"playlist": CLEAN}
+
+    async def fetch(url: str):
+        return 200, answer["playlist"]
+
+    state = adblock.BackupState()
+    await refresh(state, fetch)
+    season(state)
+    assert await refresh(state, fetch) is not None
+
+    answer["playlist"] = AD_MARKED
+    assert await refresh(state, fetch) is None
+    assert set(state.warm) == set(adblock.BACKUP_PLAYER_TYPES), "nothing is retired"
+    assert state.midrolls == len(adblock.BACKUP_PLAYER_TYPES)
+    assert all(token.in_ads for token in state.warm.values())
+
+    answer["playlist"] = CLEAN
+    back = await refresh(state, fetch)
+    assert back is not None and back.seasoned
+    assert len(minted) == len(adblock.BACKUP_PLAYER_TYPES), "no token was minted twice"
+
+
+async def test_every_warm_token_is_a_viewer_of_its_own(monkeypatch):
+    """The install's device id is the viewer the native stream's breaks go to."""
     from app.services import twitch_playback
 
     device_ids: list[str | None] = []
@@ -340,34 +381,18 @@ async def test_a_token_caught_in_a_midroll_is_re_minted_as_a_new_viewer(monkeypa
     async def fake_master(login, player_type, **kwargs):
         device_ids.append(kwargs.get("device_id"))
         return twitch_playback.Master(
-            login=login, player_type=player_type, variants=[variant(1080, player_type="embed")]
+            login=login, player_type=player_type, variants=full_ladders()[player_type]
         )
 
     monkeypatch.setattr(twitch_playback, "master", fake_master)
-    answer = {"playlist": CLEAN}
 
     async def fetch(url: str):
-        return 200, answer["playlist"]
+        return 200, CLEAN
 
-    state = adblock.BackupState()
-    await refresh(state, fetch, device_id="install-id")
-    season(state)
-    assert await refresh(state, fetch, device_id="install-id") is not None
-    assert device_ids == ["install-id"] * len(adblock.BACKUP_PLAYER_TYPES)
-
-    answer["playlist"] = AD_MARKED
-    assert await refresh(state, fetch, device_id="install-id") is None
-    assert state.warm == {}, "every token carrying the midroll is retired"
-    assert state.midroll_retirements == len(adblock.BACKUP_PLAYER_TYPES)
-
-    # The next refresh re-mints each type as a new viewer.
-    device_ids.clear()
-    await refresh(state, fetch, device_id="install-id")
+    await refresh(adblock.BackupState(), fetch)
     assert len(device_ids) == len(adblock.BACKUP_PLAYER_TYPES)
-    assert "install-id" not in device_ids
-    assert len(set(device_ids)) == len(device_ids), "each new viewer is its own device"
-    assert all(token.new_viewer for token in state.warm.values())
-    assert state.new_viewer_types == set()
+    assert None not in device_ids
+    assert len(set(device_ids)) == len(device_ids)
 
 
 async def test_a_fresh_tokens_preroll_is_played_out_not_retired(monkeypatch):
@@ -383,7 +408,7 @@ async def test_a_fresh_tokens_preroll_is_played_out_not_retired(monkeypatch):
     await refresh(state, ads)
     assert "embed" in state.warm
     assert minted.count("embed") == 1
-    assert state.midroll_retirements == 0
+    assert state.midrolls == 0
 
 
 def test_a_second_pod_of_the_same_preroll_is_not_a_midroll():
@@ -431,15 +456,15 @@ async def test_a_break_with_nothing_seasoned_is_covered_by_a_scout(monkeypatch):
         return 200, (CLEAN if "/scout" in url else AD_MARKED)
 
     state = adblock.BackupState()
-    await refresh(state, fetch, device_id="install-id")  # mint the pool
+    await refresh(state, fetch)  # mint the pool
     state.scout_wanted = True
-    found = await refresh(state, fetch, device_id="install-id")
+    found = await refresh(state, fetch)
 
     assert found is not None
     assert "/scout" in found.url
     assert found.seasoned is False
     assert sent[0][0] in adblock.SCOUT_PLAYER_TYPES
-    assert sent[0][1] not in (None, "install-id")
+    assert sent[0][1] is not None
 
 
 async def test_a_stitched_scout_is_dropped_and_the_next_one_sent(monkeypatch):
@@ -509,6 +534,44 @@ async def test_scouts_stop_when_the_break_is_covered_or_over(monkeypatch):
     state.scouts_this_break = adblock.MAX_SCOUTS_PER_BREAK
     await refresh(state, fetch)
     assert len(sent) == 1
+
+
+async def test_no_scout_is_sent_for_a_midroll(monkeypatch):
+    """Past the session's opening a break is a midroll, and a newcomer joins it."""
+    fake_masters(full_ladders(), monkeypatch)
+    sent = fake_scouts(monkeypatch)
+
+    async def fetch(url: str):
+        return 200, (CLEAN if "/scout" in url else AD_MARKED)
+
+    state = adblock.BackupState()
+    await refresh(state, fetch)
+    state.opened_at -= adblock.SCOUT_OPENING_SECONDS + 1
+    state.scout_wanted = True
+    assert await refresh(state, fetch) is None
+    assert sent == []
+
+
+async def test_scouts_give_up_when_fresh_tokens_are_stitched_at_once(monkeypatch):
+    """No clean opening left to use: more scouts are only more token requests."""
+    fake_masters(full_ladders(), monkeypatch)
+    sent = fake_scouts(monkeypatch)
+
+    async def fetch(url: str):
+        return 200, AD_MARKED
+
+    state = adblock.BackupState()
+    await refresh(state, fetch)
+    state.scout_wanted = True
+    for _ in range(adblock.SCOUT_GIVE_UP_AFTER + 3):
+        await refresh(state, fetch)
+        state.last_scout_at -= adblock.SCOUT_INTERVAL_SECONDS
+    assert len(sent) == adblock.SCOUT_GIVE_UP_AFTER
+
+    # The next break starts counting again.
+    state.scout_wanted = False
+    await refresh(state, fetch)
+    assert state.scouts_stitched_in_a_row == 0
 
 
 async def test_an_expired_token_is_dropped_and_re_minted(monkeypatch):

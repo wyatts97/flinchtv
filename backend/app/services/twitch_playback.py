@@ -54,6 +54,25 @@ PLAYBACK_ACCESS_TOKEN_HASH = "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94
 # and asking for it as `web` returns a token for a ladder that does not exist.
 ANDROID_PLAYER_TYPES = frozenset({"autoplay"})
 
+# Backup sources that are another *app's* stream rather than another player on
+# the website: the channel-page player (`site`) as Twitch's iOS and PlayStation 5
+# apps ask for it. Twitch decides ad delivery per platform as well as per player
+# type, and in December 2026 the web and android tokens were all being given the
+# same channel midroll while these were the ones the browser blockers (TTV-AB
+# v34) reported still coming through clean. Everywhere else in the app the key
+# is just a player type; only the token request below unpacks it.
+PLATFORM_SOURCES: dict[str, tuple[str, str]] = {
+    "ios": ("site", "ios"),
+    "ps5": ("site", "ps5"),
+}
+
+
+def token_variables(player_type: str) -> tuple[str, str]:
+    """(playerType, platform) to ask GraphQL for, for one backup source key."""
+    if player_type in PLATFORM_SOURCES:
+        return PLATFORM_SOURCES[player_type]
+    return player_type, "android" if player_type in ANDROID_PLAYER_TYPES else "web"
+
 REQUEST_TIMEOUT = 6.0
 # A master playlist stays usable for as long as its usher token does. Kept short
 # anyway: the point of the cache is covering a break from warm state, not
@@ -246,7 +265,7 @@ async def access_token(
     device_id: str | None = None,
 ) -> tuple[str, str]:
     """Mint a playback token for one channel and player type: (signature, value)."""
-    platform = "android" if player_type in ANDROID_PLAYER_TYPES else "web"
+    request_player_type, platform = token_variables(player_type)
     body = {
         "operationName": "PlaybackAccessToken",
         "variables": {
@@ -254,7 +273,7 @@ async def access_token(
             "login": login,
             "isVod": False,
             "vodID": "",
-            "playerType": player_type,
+            "playerType": request_player_type,
             "platform": platform,
         },
         "extensions": {

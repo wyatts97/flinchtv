@@ -408,7 +408,7 @@ class StreamSession:
             # type; `backup_searching` stuck true means a search is wedged.
             "backup_searching": self.backup.searching,
             "backup_last_attempt_s": self.backup.last_attempt_seconds,
-            "backup_midroll_retirements": self.backup.midroll_retirements,
+            "backup_midrolls": self.backup.midrolls,
             "backup_scout_wanted": self.backup.scout_wanted,
             "backup_scouts": [t.snapshot(now) for t in self.backup.scouts],
             "backup_scouts_minted": self.backup.scouts_minted,

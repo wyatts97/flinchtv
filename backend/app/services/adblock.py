@@ -35,26 +35,41 @@ covered by a token that has already had its ad, the pool keeps judging every
 token live, and a hand-over mid-break goes to another token that is clean
 *now*, not to a fresh one that will be stitched in a few seconds.
 
-What a warm pool alone cannot survive (measured December 2026): a channel
-midroll is stitched into *every* warm token within a second or two of the
-native stream, `autoplay` included - it is no longer the never-stitched tier it
-was - and a token that has been given a midroll carries it for the whole pod,
-three minutes and more for an eight-ad break. With nothing ever re-minted
-mid-break, the pool sat dirty from the first ad to the last and the whole break
-was held on black. So a seasoned token caught in a midroll is retired at once
-and re-minted as a *new viewer* (its own device id): a newcomer is given a
-preroll of a few ads, not the pod already running, and is carrying the live
-content again long before the midroll ends.
+A channel midroll, though, is stitched into *every* web and android token
+within a second or two of the native stream (measured December 2026),
+`autoplay` included - it is no longer the never-stitched tier it was - and
+carried for the whole pod, three minutes and more for a long break. Two things
+follow from that:
 
-That still leaves the stretch where *no* token is through its ad: the preroll
-when a stream is first opened (every token was minted at the same moment and
-is stitched at the same moment), and the half-minute a re-minted new viewer
-spends on its own preroll. What a fresh token does have is a clean opening:
-measured live, its playlist carries live content for 5-9s before its preroll
-is stitched in. A **scout** is a token minted only for that opening - fetched
-straight away, offered while it is clean, discarded the moment it is not, and
-followed by another a few seconds later. Each hand-over between scouts is a
-seam at the same picture rather than seconds of black.
+* **Other apps' streams.** Twitch decides ads per platform as well as per
+  player type, so the pool also keeps the stream Twitch's iOS and PlayStation 5
+  apps are given (`twitch_playback.PLATFORM_SOURCES`). Those were what the
+  browser blockers found still clean through midrolls.
+* **A device of its own.** Every warm token used to be minted under the
+  install's device id - the one the native stream and the ad-event report use.
+  Watched side by side through six live midrolls on three channels (December
+  2026), copies each under their own long-lived device id stayed clean through
+  every break on every player type but `embed`, while the install's tokens had
+  all been stitched within a second of the native stream. A backup is now its
+  own viewer from the moment it is minted, for as long as it lives.
+* **No new viewers mid-break.** This module used to retire a token caught in a
+  midroll and re-mint it under a new device id, on the theory that a newcomer
+  gets a short preroll rather than the pod already running. By December 2026 a
+  newcomer was given the running break from its very first fetch (a 9-ad pod
+  on a large channel held every re-mint dirty for over three minutes), and
+  each new session only invites another ad. So a token caught in a midroll is
+  now kept and re-checked every poll, like a viewer sitting through the break,
+  and offered again the moment its own pod ends - which, pods differing in
+  length from token to token, is often well before the native stream's.
+
+That leaves the stream's very opening, where no token is through its preroll
+yet: every token was minted at the same moment and is stitched at the same
+moment. A fresh token used to have a clean opening of 5-9s before its preroll
+was stitched in, and a **scout** is a token minted only for that opening -
+fetched straight away, offered while it is clean, discarded the moment it is
+not. Scouts are only sent in a session's opening minute, never for a midroll
+(a newcomer joins the running break), and stop after a few in a row come back
+already stitched: if Twitch has closed that gap, asking again changes nothing.
 """
 
 from __future__ import annotations
@@ -70,13 +85,16 @@ from app.services import hls, twitch_playback
 log = get_logger(__name__)
 
 # The player types kept warm, in order of preference between otherwise equal
-# tokens. `embed` and `popout` carry the whole rendition ladder, so they can
-# cover a break at the picture already playing; `autoplay` and
-# `picture-by-picture` are preview tiers capped at 360p - a smaller clean
-# picture still beats black.
+# tokens. Everything but the preview tiers carries the whole rendition ladder,
+# so it can cover a break at the picture already playing; `autoplay` and
+# `picture-by-picture` are capped at 360p - a smaller clean picture still beats
+# black. `embed` comes last of the full ladders: in December 2026 it was the one
+# type given every midroll even under a device id of its own.
 BACKUP_PLAYER_TYPES = (
-    "embed",
     "popout",
+    "ios",
+    "ps5",
+    "embed",
     "autoplay",
     "picture-by-picture",
 )
@@ -125,9 +143,17 @@ SCOUT_INTERVAL_SECONDS = 2.5
 # Past this a scout is assumed to be about to be stitched, clean or not.
 SCOUT_MAX_AGE_SECONDS = 20.0
 # Scouts kept at once, and minted per break: a bound on what one break can cost
-# in token requests if Twitch ever stops giving fresh tokens a clean opening.
+# in token requests.
 MAX_LIVE_SCOUTS = 2
-MAX_SCOUTS_PER_BREAK = 40
+MAX_SCOUTS_PER_BREAK = 12
+# Scouts are only for the opening preroll: past this long into a session the
+# pool has had its own prerolls, so a break is a midroll, which a newcomer joins
+# rather than escapes.
+SCOUT_OPENING_SECONDS = 90.0
+# Consecutive scouts stitched on their very first fetch before a break stops
+# sending them. The clean opening is what a scout is for; without it each one is
+# a token request and nothing more.
+SCOUT_GIVE_UP_AFTER = 3
 
 # Newest segments that must all be live content for a token to be usable. One
 # is not enough: a pod is appended at the live edge a segment at a time, and a
@@ -183,7 +209,7 @@ class WarmToken:
     playlist: str = ""
     # When a fetch last showed this token carrying an ad (`time.monotonic`).
     last_ad_at: float = 0.0
-    # Minted under its own device id rather than the install's.
+    # Minted under its own device id rather than the install's (scouts).
     new_viewer: bool = False
 
     def seasoned(self, now: float) -> bool:
@@ -223,17 +249,19 @@ class BackupState:
     stitches: dict[str, int] = field(default_factory=dict)
     # Cost of the last refresh, surfaced in the debug snapshot.
     last_attempt_seconds: float = 0.0
-    # Player types whose next mint is a new viewer, because their last token
-    # was retired from a midroll.
-    new_viewer_types: set[str] = field(default_factory=set)
-    # Tokens retired from a midroll this session, surfaced for debugging.
-    midroll_retirements: int = 0
+    # When the pool was first filled (`time.monotonic`): scouts belong to the
+    # session's opening only.
+    opened_at: float | None = None
+    # Midrolls caught by warm tokens this session, surfaced for debugging.
+    midrolls: int = 0
     # Set by the session while a break is not covered by a seasoned token:
     # the pool then mints scouts (see the module docstring).
     scout_wanted: bool = False
     scouts: list[WarmToken] = field(default_factory=list)
     last_scout_at: float = 0.0
     scouts_this_break: int = 0
+    # Scouts in a row this break that were already stitched on their first fetch.
+    scouts_stitched_in_a_row: int = 0
     scouts_minted: int = 0
 
     def available_types(self, exclude: str | None, now: float) -> list[str]:
@@ -306,21 +334,17 @@ async def _mint(
     quality: str,
     match: twitch_playback.Variant | None,
     user_token: str | None,
-    device_id: str | None,
 ) -> None:
-    """Add one player type to the warm pool."""
+    """Add one player type to the warm pool, as a viewer of its own."""
     now = time.monotonic()
-    # A type retired from a midroll comes back as a viewer Twitch has not seen:
-    # under the install's id it would rejoin the pod that viewer is being served.
-    new_viewer = player_type in state.new_viewer_types
-    if new_viewer:
-        device_id = random_device_id()
     try:
         master = await twitch_playback.master(
             login,
             player_type,
             user_token=user_token,
-            device_id=device_id,
+            # Never the install's id: that viewer is the one being served the
+            # native stream's breaks (see the module docstring).
+            device_id=random_device_id(),
             force=True,
         )
     except twitch_playback.PlaybackError as exc:
@@ -345,16 +369,13 @@ async def _mint(
         # picture and must be marked so the session trades up from it.
         is_bridge=(not exact) if match is not None else player_type in LOW_QUALITY_PLAYER_TYPES,
         born_at=now,
-        new_viewer=new_viewer,
     )
-    state.new_viewer_types.discard(player_type)
     log.info(
         "backup token warming up",
         login=login,
         player_type=player_type,
         quality=variant.quality,
         same_picture=exact,
-        new_viewer=new_viewer,
     )
 
 
@@ -387,19 +408,19 @@ async def _check(state: BackupState, token: WarmToken, fetch, login: str) -> Non
             age=round(now - token.born_at, 1),
             midroll=midroll,
         )
-        if midroll and state.warm.get(token.player_type) is token:
-            # It will carry this pod to its end, minutes for a long break. A new
-            # viewer minted now is through its preroll well before then.
-            token.usable = False
-            del state.warm[token.player_type]
-            state.new_viewer_types.add(token.player_type)
-            state.midroll_retirements += 1
-            log.info(
-                "retiring backup token from a midroll; re-minting as a new viewer",
-                login=login,
-                player_type=token.player_type,
-            )
-            return
+        if midroll:
+            # Kept, not replaced: a new viewer joins the running break, and its
+            # own pod may well end before the native stream's (see the module
+            # docstring). Every poll re-checks it.
+            state.midrolls += 1
+    elif token.in_ads and not in_ads and usable:
+        log.info(
+            "backup token is clean again",
+            login=login,
+            player_type=token.player_type,
+            age=round(now - token.born_at, 1),
+            ad_seconds=round(now - token.last_ad_at, 1) if token.last_ad_at else None,
+        )
     if in_ads:
         token.last_ad_at = now
     token.in_ads = in_ads
@@ -458,8 +479,17 @@ async def _send_scout(
         return
     usable, in_ads = judge(playlist, scout.url)
     if not usable or in_ads:
-        log.info("scout token was stitched before it could be used", login=login, player_type=player_type)
+        state.scouts_stitched_in_a_row += 1
+        log.info(
+            "scout token was stitched before it could be used",
+            login=login,
+            player_type=player_type,
+            in_a_row=state.scouts_stitched_in_a_row,
+        )
+        if state.scouts_stitched_in_a_row == SCOUT_GIVE_UP_AFTER:
+            log.info("no clean opening on fresh tokens; no more scouts this break", login=login)
         return
+    state.scouts_stitched_in_a_row = 0
     scout.playlist = playlist
     scout.usable = True
     state.scouts.append(scout)
@@ -492,6 +522,11 @@ async def _check_scout(state: BackupState, scout: WarmToken, fetch) -> None:
 def _wants_new_scout(state: BackupState, now: float, active_url: str | None) -> bool:
     if not state.scout_wanted:
         return False
+    # The opening preroll only: past it a break is a midroll (see the docstring).
+    if state.opened_at is None or now - state.opened_at > SCOUT_OPENING_SECONDS:
+        return False
+    if state.scouts_stitched_in_a_row >= SCOUT_GIVE_UP_AFTER:
+        return False
     if state.scouts_this_break >= MAX_SCOUTS_PER_BREAK:
         return False
     if len(state.scouts) >= MAX_LIVE_SCOUTS:
@@ -522,7 +557,6 @@ async def find_backups(
     state: BackupState,
     fetch,
     user_token: str | None = None,
-    device_id: str | None = None,
     full_quality_only: bool = False,
     native_url: str | None = None,
 ) -> list[BackupCandidate]:
@@ -548,6 +582,8 @@ async def find_backups(
     """
     now = time.monotonic()
     state.searches += 1
+    if state.opened_at is None:
+        state.opened_at = now
     started = now
     # What the session is serving right now, when we resolved it ourselves. A
     # streamlink-resolved url is not in the variant memory, and the pool then
@@ -557,6 +593,7 @@ async def find_backups(
     if not state.scout_wanted:
         state.scouts.clear()
         state.scouts_this_break = 0
+        state.scouts_stitched_in_a_row = 0
     active_url = state.active.url if state.active is not None else None
     try:
         await asyncio.wait_for(
@@ -569,7 +606,6 @@ async def find_backups(
                         quality=quality,
                         match=match,
                         user_token=user_token,
-                        device_id=device_id,
                     )
                     for pt in missing
                 ),
