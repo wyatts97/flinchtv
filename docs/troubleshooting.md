@@ -4,7 +4,7 @@ Start with **Settings → Diagnostics** in the UI — it shows binary versions, 
 is writable, free disk space and EventSub health. Then **Activity** shows every job and its result.
 
 ```bash
-docker compose logs -f jellyttv
+docker compose logs -f flinchtv
 ```
 
 ---
@@ -20,7 +20,7 @@ docker compose logs -f jellyttv
      Settings.
 2. Check the URL is reachable **from the Jellyfin container**, not just your browser:
    ```bash
-   docker compose exec jellyfin curl -sI "http://jellyttv:8730/api/health"
+   docker compose exec jellyfin curl -sI "http://flinchtv:8730/api/health"
    ```
    `localhost` in the tuner URL is the single most common mistake.
 3. Re-save the tuner in Jellyfin to force a channel refresh.
@@ -33,16 +33,16 @@ curl -s -o /dev/null -w "%{http_code}\n" "http://localhost:8730/stream/SOMELOGIN
 
 | Response | Meaning |
 |---|---|
-| `200` and bytes keep arriving | JellyTTV is streaming; the problem is in Jellyfin — see *stutters, pauses* below. |
+| `200` and bytes keep arriving | FlinchTV is streaming; the problem is in Jellyfin — see *stutters, pauses* below. |
 | `503 … is offline` | The channel genuinely is not live. |
 | `503 could not start …` | streamlink failed to start the stream. The message carries streamlink's own reason. |
-| `503 all N live stream slots are in use` | Raise `JELLYTTV_MAX_LIVE_STREAMS`, or stop streams nobody is watching. |
+| `503 all N live stream slots are in use` | Raise `FLINCHTV_MAX_LIVE_STREAMS`, or stop streams nobody is watching. |
 | `404 channel … is not tracked` | Login mismatch; the channel was renamed on Twitch. |
 
-To test streamlink directly, run the same kind of command JellyTTV runs:
+To test streamlink directly, run the same kind of command FlinchTV runs:
 
 ```bash
-docker compose exec jellyttv streamlink --stdout \
+docker compose exec flinchtv streamlink --stdout \
   --twitch-access-token-param playerType=picture-by-picture \
   https://www.twitch.tv/SOMELOGIN best | head -c 1000000 | wc -c
 ```
@@ -89,7 +89,7 @@ known cause of this symptom: a recreated session restarted its playlist numberin
 Jellyfin's ffmpeg wait for segments that never come until it gives up. The MPEG-TS path has no
 playlist at all, so that failure cannot happen there.
 
-With MPEG-TS delivery, see what JellyTTV is doing (admin session required, not the tuner key):
+With MPEG-TS delivery, see what FlinchTV is doing (admin session required, not the tuner key):
 
 ```bash
 curl -s "http://localhost:8730/api/debug/streams"
@@ -98,13 +98,13 @@ docker compose logs -f api | grep -i "live stream\|streamlink"
 
 | What you see | Meaning |
 |---|---|
-| `megabytes` climbing steadily | JellyTTV is delivering. A pause is downstream, in Jellyfin. |
+| `megabytes` climbing steadily | FlinchTV is delivering. A pause is downstream, in Jellyfin. |
 | `streamlink exited mid-stream` then `live stream restarted in place` | streamlink's playlist url expired or Twitch dropped the connection. The stream is restarted inside the same response, so Jellyfin sees a short gap, not an end. Occasional restarts on a long watch are normal. |
 | `live stream keeps dropping; ending it` | Restarts happened too often in five minutes. The `stderr_tail` in that line says why. |
 | `broadcast ended; closing live stream` | The streamer went offline. Expected. |
 | No `live stream started` at all while playing | Jellyfin is not using the `.ts` url — refresh its guide (see [Jellyfin setup](jellyfin-setup.md)). |
 
-If JellyTTV is delivering steadily and playback still pauses, the remaining causes are in Jellyfin 12:
+If FlinchTV is delivering steadily and playback still pauses, the remaining causes are in Jellyfin 12:
 
 - **A simultaneous stream limit is set on the M3U tuner.** That disables direct play, so Jellyfin
   re-muxes the stream, which is the path with its timestamp/judder bug
@@ -117,7 +117,7 @@ If JellyTTV is delivering steadily and playback still pauses, the remaining caus
 ### Legacy HLS delivery
 
 Only relevant with **Live delivery → Legacy HLS proxy**. The HLS debug endpoint prints the raw
-upstream playlist next to the one JellyTTV serves:
+upstream playlist next to the one FlinchTV serves:
 
 ```bash
 curl -s "http://localhost:8730/api/debug/hls/SOMELOGIN?fmt=text"
@@ -146,7 +146,7 @@ On 10.11 this was a web-client-only problem and native clients played the URL
 directly. If you are comparing against older notes or an older server, that is
 what changed.
 
-JellyTTV therefore never cuts a hole. A break is covered by a clean backup
+FlinchTV therefore never cuts a hole. A break is covered by a clean backup
 stream, and while none has been found the picture **holds on black** — our own
 silent, decodable second, repeated. Either way the timeline keeps advancing at
 real time with nothing missing from it, so there is no jump to absorb.
@@ -173,7 +173,7 @@ If you see drift:
 - `GET /api/debug/hls/sessions` — `ad_pod_polls` should stay low. A large count
   means breaks are being detected constantly, which is worth reporting.
 - Check for `timeline gap detected from program-date-time` in the API log. That
-  is JellyTTV noticing upstream itself skipped time; it marks the seam, but
+  is FlinchTV noticing upstream itself skipped time; it marks the seam, but
   ffmpeg will still ignore the marker. Frequent occurrences point at a flaky
   connection to Twitch rather than at ad handling.
 - **Compare against a native client.** Android, iOS, Kodi and most TV clients
@@ -226,9 +226,9 @@ upstream and so avoids the question entirely.
 - The reliable fix is **Settings → Always use the ad-free source**, which plays
   a player type Twitch does not stitch ads into at all. Everything below is
   about the fallback path used when that is off.
-- That fallback needs **Settings → Proxy playlists through JellyTTV**
+- That fallback needs **Settings → Proxy playlists through FlinchTV**
   and **Block ads** both enabled.
-- Twitch changes its ad-stitching format periodically. Set `JELLYTTV_LOG_LEVEL=DEBUG` and look for
+- Twitch changes its ad-stitching format periodically. Set `FLINCHTV_LOG_LEVEL=DEBUG` and look for
   `stripped twitch ad segments`. If the count is always 0 during an ad break, the detection heuristic
   needs updating — it lives in one small file, `backend/app/services/hls.py`, with tests in
   `backend/tests/test_hls.py`.
@@ -237,7 +237,7 @@ upstream and so avoids the question entirely.
 
 ## The guide is stale — live/offline changes take ages to appear
 
-JellyTTV no longer connects to Jellyfin, so it cannot ask Jellyfin to refresh its
+FlinchTV no longer connects to Jellyfin, so it cannot ask Jellyfin to refresh its
 guide. Jellyfin caches the downloaded XMLTV file on disk for **one hour** and
 re-reads it on its own "Refresh Guide" schedule, so a channel going live or
 offline can take up to an hour to show in Jellyfin's guide. The built-in player
@@ -256,7 +256,7 @@ and dashboard are not affected.
    after 7–60 days depending on the account.
 5. Check the files exist on disk:
    ```bash
-   docker compose exec jellyttv find /media/twitch -maxdepth 3
+   docker compose exec flinchtv find /media/twitch -maxdepth 3
    ```
 6. If files exist but Jellyfin does not show them: run a library scan in Jellyfin (Dashboard → Libraries → Scan All Libraries), and confirm the library
    folder is the same path you mounted.
@@ -272,7 +272,7 @@ select the library → `…` → **Refresh metadata** → *Replace all metadata*
 ## Episodes have no duration / no video info
 
 Expected for `.strm` items — Jellyfin skips `ffprobe` on remote files during a scan. Duration comes
-from the `<runtime>` NFO tag JellyTTV writes; codec details populate after first playback. Switch the
+from the `<runtime>` NFO tag FlinchTV writes; codec details populate after first playback. Switch the
 channel to **Archive to disk** if you want fully probed files.
 
 ## Downloads fail or stall
@@ -289,7 +289,7 @@ channel to **Archive to disk** if you want fully probed files.
 - Subscriptions stuck at `webhook_callback_verification_pending`: Twitch cannot reach your callback.
   Verify from **outside** your network:
   ```bash
-  curl -sI https://jellyttv.example.com/api/health
+  curl -sI https://flinchtv.example.com/api/health
   ```
   Also make sure `/eventsub/*` is not behind an auth proxy (Cloudflare Access, basic auth, …).
 - Signature failures in the logs mean the stored secret and Twitch's copy diverged. Click
@@ -297,7 +297,7 @@ channel to **Archive to disk** if you want fully probed files.
 
 ## Everything is slow / high CPU
 
-Turn **off** *Proxy video segments*. When off (the default), JellyTTV only rewrites tiny text
+Turn **off** *Proxy video segments*. When off (the default), FlinchTV only rewrites tiny text
 playlists and redirects the actual video to Twitch's CDN. When on, all video flows through the
 container.
 
@@ -305,20 +305,20 @@ container.
 
 - Playback normally starts in well under a second. If it does not, check the logs for
   `direct playback resolve failed; falling back to streamlink` — Twitch may have changed its API,
-  and JellyTTV is on the slow fallback path (5–15 s per lookup). The player keeps retrying on its
+  and FlinchTV is on the slow fallback path (5–15 s per lookup). The player keeps retrying on its
   own; *Retry* starts it again.
 - Check that the viewing device can reach `*.ttvnw.net`. The browser fetches video directly from
   Twitch's CDN. If that's blocked on your network, turn on *Settings → Built-in player → Stream
-  video through JellyTTV*.
+  video through FlinchTV*.
 - A green *Ad break blocked — finding a clean source* badge that stays up for the whole break
   means no clean copy was found for this channel, and you are watching black filler. Check the logs
   for `no clean backup found`. Switching the player to **360p ad-free** avoids breaks entirely.
 
 ## Chat does not load next to the player
 
-Twitch's chat embed must be told which site hosts it (`parent=`), and JellyTTV sends the
+Twitch's chat embed must be told which site hosts it (`parent=`), and FlinchTV sends the
 hostname you opened it on. Twitch accepts `localhost` and real domain names, but may refuse a
-bare IP address. Open JellyTTV through its domain name.
+bare IP address. Open FlinchTV through its domain name.
 
 ## Push notifications do not arrive
 
@@ -340,5 +340,6 @@ rm -rf ./data/media           # generated library (deletes archived VODs!)
 docker compose up -d
 ```
 
-To keep credentials working across a move, copy **both** `data/config/jellyttv.db` and
+To keep credentials working across a move, copy **both** the database
+(`data/config/flinchtv.db`, or `jellyttv.db` on an install from before the rename) and
 `data/config/secret.key`.

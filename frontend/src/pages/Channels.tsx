@@ -96,7 +96,7 @@ export default function Channels() {
           <EmptyState
             icon={<Tv className="size-7" />}
             title="No channels yet"
-            description="Add a Twitch channel by name or URL. JellyTTV will publish it to the Live TV guide and start tracking its VODs."
+            description="Add a Twitch channel by name or URL. FlinchTV will publish it to the Live TV guide and start tracking its VODs."
             action={
               <Button variant="primary" onClick={() => setAddOpen(true)}>
                 <Plus className="size-4" /> Add your first channel

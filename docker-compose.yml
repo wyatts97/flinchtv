@@ -1,25 +1,28 @@
-name: jellyttv
+name: flinchtv
+
+# Every FLINCHTV_* setting below falls back to its JELLYTTV_* name, so a .env
+# written before the rename keeps working unedited.
 
 services:
-  jellyttv:
+  flinchtv:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: jellyttv:local
-    container_name: jellyttv
+    image: flinchtv:local
+    container_name: flinchtv
     restart: unless-stopped
     environment:
-      JELLYTTV_CONFIG_DIR: /config
-      JELLYTTV_MEDIA_ROOT: /media/twitch
-      JELLYTTV_SESSION_SECRET: ${JELLYTTV_SESSION_SECRET:?set JELLYTTV_SESSION_SECRET in .env}
-      JELLYTTV_PUBLIC_BASE_URL: ${JELLYTTV_PUBLIC_BASE_URL:-}
-      JELLYTTV_LOG_LEVEL: ${JELLYTTV_LOG_LEVEL:-INFO}
-      JELLYTTV_LOG_FORMAT: ${JELLYTTV_LOG_FORMAT:-console}
+      FLINCHTV_CONFIG_DIR: /config
+      FLINCHTV_MEDIA_ROOT: /media/twitch
+      FLINCHTV_SESSION_SECRET: ${FLINCHTV_SESSION_SECRET:-${JELLYTTV_SESSION_SECRET:?set FLINCHTV_SESSION_SECRET in .env}}
+      FLINCHTV_PUBLIC_BASE_URL: ${FLINCHTV_PUBLIC_BASE_URL:-${JELLYTTV_PUBLIC_BASE_URL:-}}
+      FLINCHTV_LOG_LEVEL: ${FLINCHTV_LOG_LEVEL:-${JELLYTTV_LOG_LEVEL:-INFO}}
+      FLINCHTV_LOG_FORMAT: ${FLINCHTV_LOG_FORMAT:-${JELLYTTV_LOG_FORMAT:-console}}
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       TZ: ${TZ:-UTC}
     ports:
-      - "${JELLYTTV_PORT:-8730}:8730"
+      - "${FLINCHTV_PORT:-${JELLYTTV_PORT:-8730}}:8730"
     volumes:
       - ${CONFIG_ROOT:-./data/config}:/config
       - ${MEDIA_ROOT:-./data/media}:/media/twitch
@@ -30,11 +33,11 @@ services:
   # ---------------------------------------------------------------------------
   caddy:
     image: caddy:2-alpine
-    container_name: jellyttv-caddy
+    container_name: flinchtv-caddy
     restart: unless-stopped
     profiles: ["with-caddy"]
     environment:
-      JELLYTTV_DOMAIN: ${JELLYTTV_DOMAIN:-localhost}
+      FLINCHTV_DOMAIN: ${FLINCHTV_DOMAIN:-${JELLYTTV_DOMAIN:-localhost}}
       CADDY_EMAIL: ${CADDY_EMAIL:-}
     ports:
       - "80:80"
@@ -44,7 +47,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - jellyttv
+      - flinchtv
 
 volumes:
   caddy_data:

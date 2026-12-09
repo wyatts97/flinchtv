@@ -32,7 +32,7 @@ async def playlist(session: Annotated[AsyncSession, Depends(get_db)]) -> Respons
     return Response(
         content=body,
         media_type="audio/x-mpegurl",
-        headers={**NO_CACHE, "Content-Disposition": 'inline; filename="jellyttv.m3u"'},
+        headers={**NO_CACHE, "Content-Disposition": 'inline; filename="flinchtv.m3u"'},
     )
 
 
@@ -49,5 +49,5 @@ async def guide(session: Annotated[AsyncSession, Depends(get_db)]) -> Response:
     return Response(
         content=body,
         media_type="application/xml",
-        headers={**NO_CACHE, "Content-Disposition": 'inline; filename="jellyttv-guide.xml"'},
+        headers={**NO_CACHE, "Content-Disposition": 'inline; filename="flinchtv-guide.xml"'},
     )

@@ -110,8 +110,8 @@ def build_xmltv(
     root = ET.Element(
         "tv",
         {
-            "generator-info-name": "JellyTTV",
-            "generator-info-url": "https://github.com/jellyttv/jellyttv",
+            "generator-info-name": "FlinchTV",
+            "generator-info-url": "https://github.com/wyatts97/flinchtv",
             "source-info-name": "Twitch",
         },
     )

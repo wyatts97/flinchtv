@@ -211,7 +211,7 @@ async def diagnostics(
     writable = False
     try:
         media_root.mkdir(parents=True, exist_ok=True)
-        probe = media_root / ".jellyttv-write-test"
+        probe = media_root / ".flinchtv-write-test"
         probe.write_text("ok", encoding="utf-8")
         probe.unlink(missing_ok=True)
         writable = True

@@ -7,10 +7,14 @@
  * a blocked preference must never take the UI down with it.
  */
 
-const PREFIX = 'jellyttv.'
+const PREFIX = 'flinchtv.'
+// Preferences saved before the JellyTTV -> FlinchTV rename, read when a key has
+// no value under its new name yet.
+const LEGACY_PREFIX = 'jellyttv.'
 
 export const PREF = {
   sidebar: `${PREFIX}ui.sidebar`,
+  appIcon: `${PREFIX}ui.appIcon`,
   chatWidth: `${PREFIX}player.chatWidth`,
   chat: `${PREFIX}player.chat`,
   mode: `${PREFIX}player.mode`,
@@ -20,7 +24,10 @@ export const PREF = {
 
 export function readPref<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key)
+    let raw = localStorage.getItem(key)
+    if (raw === null && key.startsWith(PREFIX)) {
+      raw = localStorage.getItem(LEGACY_PREFIX + key.slice(PREFIX.length))
+    }
     if (raw === null) return fallback
     try {
       return JSON.parse(raw) as T

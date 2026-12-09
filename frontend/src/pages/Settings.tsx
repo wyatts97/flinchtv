@@ -21,6 +21,7 @@ import {
 } from '@/components/ui'
 import { cn, formatBytes } from '@/lib/utils'
 import { PushDevices } from '@/components/PushDevices'
+import { AppIconPicker } from '@/components/AppIconPicker'
 
 type Draft = Record<string, unknown>
 
@@ -108,7 +109,7 @@ export default function Settings() {
     <div className="pb-24">
       <PageHeader
         title="Settings"
-        description={`Everything here applies immediately after saving. JellyTTV v${diagnostics.data?.version ?? ''}`}
+        description={`Everything here applies immediately after saving. FlinchTV v${diagnostics.data?.version ?? ''}`}
       />
 
       <div className="mt-6 gap-8 xl:grid xl:grid-cols-[176px_minmax(0,1fr)] xl:items-start">
@@ -139,7 +140,7 @@ export default function Settings() {
             In the Jellyfin library that points at{' '}
             <code className="font-mono">{diagnostics.data?.paths.media_root}</code>, enable the{' '}
             <strong>NFO metadata reader</strong> and disable every internet metadata provider —
-            otherwise Jellyfin overwrites JellyTTV's metadata with TVDB/TMDB matches.
+            otherwise Jellyfin overwrites FlinchTV's metadata with TVDB/TMDB matches.
           </div>
         </CardBody>
       </Card>
@@ -205,7 +206,7 @@ export default function Settings() {
         <CardBody className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
-              label="JellyTTV base URL (as Jellyfin sees it)"
+              label="FlinchTV base URL (as Jellyfin sees it)"
               hint="Embedded in the M3U and every .strm file. Changing it rewrites them all."
             >
               <Input
@@ -216,7 +217,7 @@ export default function Settings() {
             </Field>
             <Field label="Public HTTPS URL" hint="Required for EventSub webhooks (Twitch needs port 443 + valid TLS).">
               <Input
-                placeholder="https://jellyttv.example.com"
+                placeholder="https://flinchtv.example.com"
                 value={publicUrl}
                 onChange={(e) => set('public_base_url', e.target.value)}
               />
@@ -258,7 +259,7 @@ export default function Settings() {
           <Toggle
             checked={Boolean(get('webpush_enabled'))}
             onChange={(v) => set('webpush_enabled', v)}
-            label="Send go-live notifications from JellyTTV"
+            label="Send go-live notifications from FlinchTV"
             description="Delivered by this app (install it to your home screen for the best experience). Tapping a notification opens the stream in the built-in player."
           />
           <PushDevices />
@@ -284,11 +285,27 @@ export default function Settings() {
         </CardBody>
       </Card>
 
+      {/* ------------------------------------------------------- App icon */}
+      <Card id="app-icon">
+        <CardHeader
+          title="App icon"
+          description="For this browser: the tab icon, and the icon you get when you install FlinchTV or add it to your home screen. Changes apply straight away, no need to save."
+        />
+        <CardBody className="space-y-3">
+          <AppIconPicker />
+          <p className="text-xs text-ink-400">
+            Choose before installing. An app that is already on your home screen keeps the icon
+            it was installed with: Chrome and Edge may swap it the next time they check for
+            updates, and on iPhone or iPad you remove it and add it again.
+          </p>
+        </CardBody>
+      </Card>
+
       {/* ------------------------------------------------ Built-in player */}
       <Card id="player">
         <CardHeader
           title="Built-in player"
-          description="Watching in JellyTTV itself. Choose between full quality and the 360p ad-free source in the player."
+          description="Watching in FlinchTV itself. Choose between full quality and the 360p ad-free source in the player."
         />
         <CardBody className="space-y-1">
           <Toggle
@@ -300,8 +317,8 @@ export default function Settings() {
           <Toggle
             checked={Boolean(get('web_proxy_segments'))}
             onChange={(v) => set('web_proxy_segments', v)}
-            label="Stream video through JellyTTV"
-            description="Off (recommended) lets your browser fetch video straight from Twitch's CDN; JellyTTV only serves the ad-filtered playlist. Turn on only if the viewing device cannot reach Twitch directly. It routes every stream through this server's upload."
+            label="Stream video through FlinchTV"
+            description="Off (recommended) lets your browser fetch video straight from Twitch's CDN; FlinchTV only serves the ad-filtered playlist. Turn on only if the viewing device cannot reach Twitch directly. It routes every stream through this server's upload."
           />
         </CardBody>
       </Card>
@@ -313,7 +330,7 @@ export default function Settings() {
           <div className="pb-3">
             <Field
               label="Live delivery"
-              hint="MPEG-TS hands Jellyfin one continuous stream - there is no playlist for Jellyfin's player to lose its place in. At full quality JellyTTV assembles that stream itself, switching ad breaks out as it goes; with the 360p source below, streamlink plays that source as it is. Legacy HLS is the old rewritten-playlist proxy, kept only as a fallback; it is the source of the freezes and black screens this setting replaces. Changing it asks Jellyfin to refresh its guide so it picks up the new stream urls."
+              hint="MPEG-TS hands Jellyfin one continuous stream - there is no playlist for Jellyfin's player to lose its place in. At full quality FlinchTV assembles that stream itself, switching ad breaks out as it goes; with the 360p source below, streamlink plays that source as it is. Legacy HLS is the old rewritten-playlist proxy, kept only as a fallback; it is the source of the freezes and black screens this setting replaces. Changing it asks Jellyfin to refresh its guide so it picks up the new stream urls."
             >
               <Select
                 value={String(get('live_delivery') ?? 'ts')}
@@ -341,8 +358,8 @@ export default function Settings() {
             checked={Boolean(get('proxy_enabled'))}
             disabled={!legacyHls}
             onChange={(v) => set('proxy_enabled', v)}
-            label="Proxy playlists through JellyTTV"
-            description="Legacy HLS only. Required for ad stripping there; turning it off makes JellyTTV redirect Jellyfin straight to Twitch."
+            label="Proxy playlists through FlinchTV"
+            description="Legacy HLS only. Required for ad stripping there; turning it off makes FlinchTV redirect Jellyfin straight to Twitch."
           />
           <Toggle
             checked={Boolean(get('strip_ads'))}
@@ -553,6 +570,7 @@ const SECTIONS = [
   { id: 'twitch', label: 'Twitch' },
   { id: 'urls', label: 'URLs & go-live' },
   { id: 'notifications', label: 'Notifications' },
+  { id: 'app-icon', label: 'App icon' },
   { id: 'player', label: 'Built-in player' },
   { id: 'streaming', label: 'Streaming' },
   { id: 'defaults', label: 'Channel defaults' },

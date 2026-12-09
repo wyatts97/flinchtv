@@ -1,4 +1,4 @@
-/* JellyTTV service worker: installable app shell + go-live Web Push.
+/* FlinchTV service worker: installable app shell + go-live Web Push.
  *
  * Handwritten on purpose - no build plugin - so what it caches and what it
  * leaves alone is explicit. Streams, playlists and the API are never touched:
@@ -6,8 +6,8 @@
  */
 
 const VERSION = 'v1'
-const SHELL_CACHE = `jellyttv-shell-${VERSION}`
-const ASSET_CACHE = `jellyttv-assets-${VERSION}`
+const SHELL_CACHE = `flinchtv-shell-${VERSION}`
+const ASSET_CACHE = `flinchtv-assets-${VERSION}`
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/icon-512.png']
 
 // Never intercepted: live data, streams and the tuner.
@@ -30,7 +30,13 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith('jellyttv-') && key !== SHELL_CACHE && key !== ASSET_CACHE)
+            .filter(
+              (key) =>
+                // jellyttv-*: caches from before the rename.
+                (key.startsWith('flinchtv-') || key.startsWith('jellyttv-')) &&
+                key !== SHELL_CACHE &&
+                key !== ASSET_CACHE,
+            )
             .map((key) => caches.delete(key)),
         ),
       )
@@ -81,9 +87,9 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {}
   } catch {
-    data = { title: 'JellyTTV', body: event.data ? event.data.text() : '' }
+    data = { title: 'FlinchTV', body: event.data ? event.data.text() : '' }
   }
-  const title = data.title || 'JellyTTV'
+  const title = data.title || 'FlinchTV'
   const options = {
     body: data.body || '',
     icon: data.icon || '/icon-192.png',

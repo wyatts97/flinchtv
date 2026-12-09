@@ -59,7 +59,7 @@ class ResolvedSettings:
         """
         if self.public_base_url.startswith("https://"):
             return self.public_base_url
-        return "mailto:jellyttv@users.noreply.github.com"
+        return "mailto:flinchtv@users.noreply.github.com"
 
     @property
     def public_base_url(self) -> str:

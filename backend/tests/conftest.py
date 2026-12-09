@@ -19,9 +19,9 @@ def _isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     config_dir.mkdir(parents=True, exist_ok=True)
     media_root.mkdir(parents=True, exist_ok=True)
 
-    monkeypatch.setenv("JELLYTTV_CONFIG_DIR", str(config_dir))
-    monkeypatch.setenv("JELLYTTV_MEDIA_ROOT", str(media_root))
-    monkeypatch.setenv("JELLYTTV_SESSION_SECRET", "test-secret")
+    monkeypatch.setenv("FLINCHTV_CONFIG_DIR", str(config_dir))
+    monkeypatch.setenv("FLINCHTV_MEDIA_ROOT", str(media_root))
+    monkeypatch.setenv("FLINCHTV_SESSION_SECRET", "test-secret")
 
     from app.config import get_config
     from app.crypto import reset_cipher_cache
@@ -31,8 +31,8 @@ def _isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     yield
     get_config.cache_clear()
     reset_cipher_cache()
-    os.environ.pop("JELLYTTV_CONFIG_DIR", None)
-    os.environ.pop("JELLYTTV_MEDIA_ROOT", None)
+    os.environ.pop("FLINCHTV_CONFIG_DIR", None)
+    os.environ.pop("FLINCHTV_MEDIA_ROOT", None)
 
 
 @pytest.fixture

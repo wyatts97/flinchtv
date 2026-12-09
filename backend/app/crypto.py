@@ -2,7 +2,7 @@
 
 Credentials (Twitch client secret, EventSub secret) are
 encrypted at rest with a Fernet key stored beside the database, so a leaked
-`jellyttv.db` alone is not enough to impersonate the user's accounts.
+the database file alone is not enough to impersonate the user's accounts.
 """
 
 from __future__ import annotations

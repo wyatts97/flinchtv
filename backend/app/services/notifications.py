@@ -1,6 +1,6 @@
 """Go-live push notifications.
 
-Delivered as Web Push from JellyTTV's own PWA, to every browser or installed app
+Delivered as Web Push from FlinchTV's own PWA, to every browser or installed app
 that subscribed (see services.webpush). Tapping one opens the built-in player.
 """
 

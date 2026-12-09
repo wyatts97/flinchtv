@@ -14,6 +14,7 @@ import { api, ApiError } from '@/lib/api'
 import type { ConnectionTest } from '@/lib/types'
 import { Badge, Button, Card, CardBody, CopyRow, Field, Input, Toggle } from '@/components/ui'
 import { cn } from '@/lib/utils'
+import { appIconFiles, useAppIcon } from '@/lib/appIcon'
 
 const STEPS = [
   'Admin account',
@@ -23,6 +24,7 @@ const STEPS = [
 ] as const
 
 export default function Setup() {
+  const appIcon = useAppIcon()
   const [step, setStep] = useState(0)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -61,7 +63,7 @@ export default function Setup() {
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['session'] })
-      toast.success('JellyTTV is ready')
+      toast.success('FlinchTV is ready')
       navigate('/')
     },
     onError: (error: ApiError) => toast.error(error.message),
@@ -87,11 +89,9 @@ export default function Setup() {
   return (
     <div className="mx-auto min-h-screen w-full max-w-3xl px-4 py-10">
       <header className="mb-8 flex flex-col items-center gap-3 text-center">
-        <span className="grid size-12 place-items-center rounded-xl bg-gradient-to-br from-twitch-500 to-jelly-500 text-lg font-bold text-white">
-          J
-        </span>
+        <img src={appIconFiles(appIcon).tile} alt="" className="size-12 rounded-xl" />
         <div>
-          <h1 className="text-xl font-semibold text-white">Set up JellyTTV</h1>
+          <h1 className="text-xl font-semibold text-white">Set up FlinchTV</h1>
           <p className="mt-1 text-sm text-ink-400">
             Four steps to start tracking Twitch channels.
           </p>
@@ -123,7 +123,7 @@ export default function Setup() {
             <>
               <StepIntro
                 title="Create your admin account"
-                body="This is the only account for the JellyTTV dashboard."
+                body="This is the only account for the FlinchTV dashboard."
               />
               <Field label="Username">
                 <Input value={username} onChange={(e) => setUsername(e.target.value)} />
@@ -160,7 +160,7 @@ export default function Setup() {
                       dev.twitch.tv/console/apps <ExternalLink className="inline size-3" />
                     </a>
                     . Set the client type to <strong>Confidential</strong> so you get a secret. Any
-                    OAuth redirect URL works (e.g. <code>https://localhost</code>) — JellyTTV only
+                    OAuth redirect URL works (e.g. <code>https://localhost</code>) — FlinchTV only
                     uses the client-credentials flow.
                   </>
                 }
@@ -195,10 +195,10 @@ export default function Setup() {
             <>
               <StepIntro
                 title="URLs and go-live detection"
-                body="Jellyfin needs to reach JellyTTV to play streams, and Twitch needs to reach it for instant go-live webhooks."
+                body="Jellyfin needs to reach FlinchTV to play streams, and Twitch needs to reach it for instant go-live webhooks."
               />
               <Field
-                label="JellyTTV base URL (as Jellyfin sees it)"
+                label="FlinchTV base URL (as Jellyfin sees it)"
                 hint="Embedded in the M3U playlist and every .strm file. Use a hostname or LAN IP, not localhost."
               >
                 <Input
@@ -213,7 +213,7 @@ export default function Setup() {
               >
                 <Input
                   value={publicBaseUrl}
-                  placeholder="https://jellyttv.example.com"
+                  placeholder="https://flinchtv.example.com"
                   onChange={(e) => setPublicBaseUrl(e.target.value)}
                 />
               </Field>
@@ -225,7 +225,7 @@ export default function Setup() {
                 description={
                   eventsubPossible
                     ? 'Twitch will POST to /eventsub/callback the moment a channel goes live.'
-                    : 'Needs a public https:// URL above. JellyTTV will poll every 2 minutes instead — that works fine on a LAN.'
+                    : 'Needs a public https:// URL above. FlinchTV will poll every 2 minutes instead — that works fine on a LAN.'
                 }
               />
               {!eventsubPossible && (

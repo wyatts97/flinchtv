@@ -9,10 +9,10 @@ import { formatRelative } from '@/lib/utils'
 
 const STATE_HINTS: Partial<Record<PushState, string>> = {
   insecure:
-    'Push notifications need HTTPS. Open JellyTTV through your https:// domain (or on localhost) to enable them here.',
+    'Push notifications need HTTPS. Open FlinchTV through your https:// domain (or on localhost) to enable them here.',
   unsupported: "This browser doesn't support Web Push.",
   'ios-needs-install':
-    'On iPhone and iPad, tap Share → Add to Home Screen, then open JellyTTV from the home screen and enable notifications there.',
+    'On iPhone and iPad, tap Share → Add to Home Screen, then open FlinchTV from the home screen and enable notifications there.',
   denied:
     'Notifications are blocked for this site. Allow them in the browser’s site settings, then come back here.',
 }

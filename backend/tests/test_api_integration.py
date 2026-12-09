@@ -20,7 +20,7 @@ SETUP_PAYLOAD = {
     "password": "supersecret123",
     "twitch_client_id": "cid",
     "twitch_client_secret": "csecret",
-    "self_base_url": "http://jellyttv:8730",
+    "self_base_url": "http://flinchtv:8730",
 }
 
 
@@ -118,8 +118,8 @@ async def test_setup_creates_admin_and_persists_settings(client: httpx.AsyncClie
     assert settings["twitch_client_secret_set"] is True
     assert "csecret" not in str(settings)
     assert settings["tuner_token"]
-    assert settings["m3u_url"].startswith("http://jellyttv:8730/tuner/playlist.m3u?key=")
-    assert settings["xmltv_url"].startswith("http://jellyttv:8730/tuner/guide.xml?key=")
+    assert settings["m3u_url"].startswith("http://flinchtv:8730/tuner/playlist.m3u?key=")
+    assert settings["xmltv_url"].startswith("http://flinchtv:8730/tuner/guide.xml?key=")
 
     session = (await client.get("/api/session")).json()
     assert session["setup_complete"] is True
@@ -174,6 +174,17 @@ async def test_tuner_requires_the_key(client: httpx.AsyncClient):
 
 
 async def test_tuner_accepts_the_key_via_header(client: httpx.AsyncClient):
+    settings = await _complete_setup(client)
+    await client.post("/api/logout")
+    client.cookies.clear()
+
+    response = await client.get(
+        "/tuner/playlist.m3u", headers={"X-FlinchTV-Key": settings["tuner_token"]}
+    )
+    assert response.status_code == 200
+
+
+async def test_tuner_still_accepts_the_header_from_before_the_rename(client: httpx.AsyncClient):
     settings = await _complete_setup(client)
     await client.post("/api/logout")
     client.cookies.clear()
@@ -296,7 +307,7 @@ async def test_empty_collections_and_diagnostics(client: httpx.AsyncClient):
     diagnostics = (await client.get("/api/diagnostics")).json()
     assert diagnostics["paths"]["media_root_writable"] is True
     assert "streamlink" in diagnostics["binaries"]
-    assert diagnostics["urls"]["self_base_url"] == "http://jellyttv:8730"
+    assert diagnostics["urls"]["self_base_url"] == "http://flinchtv:8730"
 
 
 async def test_settings_update_round_trip(client: httpx.AsyncClient):

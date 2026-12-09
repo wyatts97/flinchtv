@@ -1,5 +1,5 @@
 [project]
-name = "jellyttv"
+name = "flinchtv"
 version = "0.1.0"
 description = "Bridge Twitch livestreams and VODs into Jellyfin"
 requires-python = ">=3.12"

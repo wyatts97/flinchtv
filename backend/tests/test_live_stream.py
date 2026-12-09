@@ -32,8 +32,8 @@ def _clean_registry(monkeypatch):
     # Restarts are off unless a test turns them on, so a fake that exits after
     # its packets behaves like a single run. Backoff is near zero so restart
     # tests do not sleep.
-    monkeypatch.setenv("JELLYTTV_LIVE_MAX_RESTARTS_PER_WINDOW", "0")
-    monkeypatch.setenv("JELLYTTV_LIVE_RESTART_BACKOFF_SECONDS", "0.01")
+    monkeypatch.setenv("FLINCHTV_LIVE_MAX_RESTARTS_PER_WINDOW", "0")
+    monkeypatch.setenv("FLINCHTV_LIVE_RESTART_BACKOFF_SECONDS", "0.01")
     get_config.cache_clear()
     live_stream._active.clear()
     live_stream._starting = 0
@@ -86,7 +86,7 @@ async def test_a_broken_start_carries_streamlinks_reason():
 
 
 async def test_a_stream_that_never_produces_bytes_times_out_and_is_killed(monkeypatch):
-    monkeypatch.setenv("JELLYTTV_LIVE_STARTUP_TIMEOUT_SECONDS", "1")
+    monkeypatch.setenv("FLINCHTV_LIVE_STARTUP_TIMEOUT_SECONDS", "1")
     get_config.cache_clear()
 
     with pytest.raises(live_stream.StreamStartError, match="no stream bytes"):
@@ -138,7 +138,7 @@ async def test_close_is_idempotent():
 
 
 async def test_the_slot_cap_refuses_a_stream_rather_than_overloading(monkeypatch):
-    monkeypatch.setenv("JELLYTTV_MAX_LIVE_STREAMS", "1")
+    monkeypatch.setenv("FLINCHTV_MAX_LIVE_STREAMS", "1")
     get_config.cache_clear()
 
     first = await live_stream.open_stream("alpha", fake("forever"))
@@ -152,7 +152,7 @@ async def test_the_slot_cap_refuses_a_stream_rather_than_overloading(monkeypatch
 
 
 async def test_concurrent_opens_cannot_both_take_the_last_slot(monkeypatch):
-    monkeypatch.setenv("JELLYTTV_MAX_LIVE_STREAMS", "1")
+    monkeypatch.setenv("FLINCHTV_MAX_LIVE_STREAMS", "1")
     get_config.cache_clear()
 
     results = await asyncio.gather(
@@ -188,9 +188,9 @@ async def test_the_snapshot_describes_active_streams():
 
 # ------------------------------------------------------------------ restarts
 def allow_restarts(monkeypatch, per_window: int, attempts: int = 5, backoff: float = 0.01) -> None:
-    monkeypatch.setenv("JELLYTTV_LIVE_MAX_RESTARTS_PER_WINDOW", str(per_window))
-    monkeypatch.setenv("JELLYTTV_LIVE_RESTART_ATTEMPTS", str(attempts))
-    monkeypatch.setenv("JELLYTTV_LIVE_RESTART_BACKOFF_SECONDS", str(backoff))
+    monkeypatch.setenv("FLINCHTV_LIVE_MAX_RESTARTS_PER_WINDOW", str(per_window))
+    monkeypatch.setenv("FLINCHTV_LIVE_RESTART_ATTEMPTS", str(attempts))
+    monkeypatch.setenv("FLINCHTV_LIVE_RESTART_BACKOFF_SECONDS", str(backoff))
     get_config.cache_clear()
 
 

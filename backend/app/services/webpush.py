@@ -1,4 +1,4 @@
-"""Go-live Web Push, delivered by JellyTTV's own PWA.
+"""Go-live Web Push, delivered by FlinchTV's own PWA.
 
 Each subscribed browser hands us a push-service endpoint plus the keys to
 encrypt for it; we sign every request with this install's VAPID key. pywebpush

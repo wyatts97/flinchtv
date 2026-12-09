@@ -89,10 +89,10 @@ async def send_test(
         session,
         settings,
         {
-            "title": "JellyTTV test",
+            "title": "FlinchTV test",
             "body": "Go-live notifications are working on this device.",
             "icon": "/icon-192.png",
-            "tag": "jellyttv-test",
+            "tag": "flinchtv-test",
             "url": "/",
         },
     )

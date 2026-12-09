@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI):
     async with session_scope() as session:
         row = await get_settings_row(session)
         log.info(
-            "jellyttv api starting",
+            "flinchtv api starting",
             version=__version__,
             setup_complete=row.setup_complete,
             media_root=str(cfg.media_root),
@@ -69,11 +69,11 @@ async def lifespan(app: FastAPI):
         await job_queue.stop()
         await shared_http.aclose()
         await dispose_engine()
-        log.info("jellyttv api stopped")
+        log.info("flinchtv api stopped")
 
 
 app = FastAPI(
-    title="JellyTTV",
+    title="FlinchTV",
     version=__version__,
     description="Watch and archive Twitch livestreams and VODs.",
     lifespan=lifespan,
@@ -104,39 +104,19 @@ app.include_router(eventsub.router)
 
 
 # ---------------------------------------------------------------- static SPA
+# Types Python's mimetypes table does not reliably know on every platform.
+ROOT_MEDIA_TYPES = {
+    ".webmanifest": "application/manifest+json",
+    ".ico": "image/x-icon",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+}
+
 static_dir = cfg.static_dir
 if static_dir.is_dir():
     assets = static_dir / "assets"
     if assets.is_dir():
         app.mount("/assets", StaticFiles(directory=assets), name="assets")
-
-    @app.get("/favicon.svg", include_in_schema=False)
-    async def favicon():  # pragma: no cover
-        path = static_dir / "favicon.svg"
-        if path.exists():
-            return FileResponse(path)
-        return JSONResponse(status_code=404, content={"detail": "not found"})
-
-    @app.get("/favicon.ico", include_in_schema=False)
-    async def favicon_ico():  # pragma: no cover
-        path = static_dir / "favicon.ico"
-        if path.exists():
-            return FileResponse(path, media_type="image/x-icon")
-        return JSONResponse(status_code=404, content={"detail": "not found"})
-
-    @app.get("/apple-touch-icon.png", include_in_schema=False)
-    async def apple_touch_icon():  # pragma: no cover
-        path = static_dir / "apple-touch-icon.png"
-        if path.exists():
-            return FileResponse(path, media_type="image/png")
-        return JSONResponse(status_code=404, content={"detail": "not found"})
-
-    @app.get("/manifest.webmanifest", include_in_schema=False)
-    async def webmanifest():  # pragma: no cover
-        path = static_dir / "manifest.webmanifest"
-        if path.exists():
-            return FileResponse(path, media_type="application/manifest+json")
-        return JSONResponse(status_code=404, content={"detail": "not found"})
 
     @app.get("/sw.js", include_in_schema=False)
     async def service_worker():  # pragma: no cover
@@ -151,26 +131,19 @@ if static_dir.is_dir():
             )
         return JSONResponse(status_code=404, content={"detail": "not found"})
 
-    @app.get("/icon-{size}.png", include_in_schema=False)
-    async def icon_png(size: str):  # pragma: no cover
-        path = static_dir / f"icon-{size}.png"
-        if path.exists():
-            return FileResponse(path, media_type="image/png")
-        return JSONResponse(status_code=404, content={"detail": "not found"})
-
-    @app.get("/icon-{size}-maskable.png", include_in_schema=False)
-    async def icon_maskable_png(size: str):  # pragma: no cover
-        path = static_dir / f"icon-{size}-maskable.png"
-        if path.exists():
-            return FileResponse(path, media_type="image/png")
-        return JSONResponse(status_code=404, content={"detail": "not found"})
-
     @app.get("/{full_path:path}", include_in_schema=False)
     async def spa(full_path: str):
         # Anything that is not an API/tuner route falls through to the SPA so
         # client-side routing works on refresh.
         if full_path.startswith(("api/", "tuner/", "hls/", "stream/", "eventsub/", "vod/")):
             return JSONResponse(status_code=404, content={"detail": "not found"})
+        # The app's own top-level files (icons in every variant, the manifests):
+        # Vite copies frontend/public to the root of the build, all of it public.
+        if "/" not in full_path and "\\" not in full_path and full_path not in ("", ".", ".."):
+            asset = static_dir / full_path
+            if asset.is_file() and asset.resolve().parent == static_dir.resolve():
+                media_type = ROOT_MEDIA_TYPES.get(asset.suffix)
+                return FileResponse(asset, media_type=media_type)
         index = static_dir / "index.html"
         if index.exists():
             return FileResponse(index)
@@ -180,7 +153,7 @@ else:  # pragma: no cover - dev mode, Vite serves the UI
     @app.get("/", include_in_schema=False)
     async def root():
         return {
-            "name": "JellyTTV",
+            "name": "FlinchTV",
             "version": __version__,
             "ui": "not built - run `npm run dev` in frontend/ or build the docker image",
             "docs": "/api/docs",

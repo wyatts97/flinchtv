@@ -77,12 +77,12 @@ def test_episode_nfo_includes_runtime_for_unprobed_strm_items(sample_channel):
 
 def test_strm_points_at_our_own_endpoint_with_token():
     vod = _vod()
-    content = library.build_strm_content("http://jellyttv:8730/", vod, "tok123")
-    assert content.strip() == "http://jellyttv:8730/vod/2200112233?key=tok123"
+    content = library.build_strm_content("http://flinchtv:8730/", vod, "tok123")
+    assert content.strip() == "http://flinchtv:8730/vod/2200112233?key=tok123"
     assert content.endswith("\n")
 
-    without = library.build_strm_content("http://jellyttv:8730", vod, None)
-    assert without.strip() == "http://jellyttv:8730/vod/2200112233"
+    without = library.build_strm_content("http://flinchtv:8730", vod, None)
+    assert without.strip() == "http://flinchtv:8730/vod/2200112233"
 
 
 @pytest.mark.asyncio
@@ -93,7 +93,7 @@ async def test_publish_writes_full_tree_for_strm_mode(media_root: Path, sample_c
         sample_channel,
         vods,
         media_root=media_root,
-        self_base_url="http://jellyttv:8730",
+        self_base_url="http://flinchtv:8730",
         tuner_token="tok",
     )
 
@@ -107,7 +107,7 @@ async def test_publish_writes_full_tree_for_strm_mode(media_root: Path, sample_c
     nfos = sorted(p for p in season.glob("*.nfo") if p.name != "season.nfo")
     assert len(strms) == 2
     assert len(nfos) == 2
-    assert "http://jellyttv:8730/vod/2200112233?key=tok" in strms[0].read_text().strip()
+    assert "http://flinchtv:8730/vod/2200112233?key=tok" in strms[0].read_text().strip()
 
 
 @pytest.mark.asyncio

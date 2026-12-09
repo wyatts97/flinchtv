@@ -6,7 +6,7 @@ rediscovered.
 
 ## The problem it solves
 
-JellyTTV integrates with Jellyfin through the built-in **M3U tuner host**:
+FlinchTV integrates with Jellyfin through the built-in **M3U tuner host**:
 `backend/app/routers/tuner.py` serves `playlist.m3u` and `guide.xml`, and
 Jellyfin is pointed at them as an ordinary IPTV source.
 
@@ -36,7 +36,7 @@ Every ad-break freeze, black screen and "it won't play in the web UI" report in
 this repository's history traces back to that. And ad avoidance necessarily
 produces exactly the things that demuxer cannot absorb:
 
-| What JellyTTV does at a break | What the demuxer does with it |
+| What FlinchTV does at a break | What the demuxer does with it |
 |---|---|
 | splices a clean backup stream (different weaver node, own timestamp base) | ignores the discontinuity, carries the jump through |
 | accepts a lower-resolution backup to cover the break faster | keeps its old decoder context; picture freezes |
@@ -58,7 +58,7 @@ client rather than just the browser.
 
 A small C# plugin implementing `ITunerHost`, modelled on Jellyfin's own
 `M3UTunerHost` and registered through `IPluginServiceRegistrator`. Rather than
-Jellyfin seeing an opaque M3U URL, the plugin talks to JellyTTV's API and returns
+Jellyfin seeing an opaque M3U URL, the plugin talks to FlinchTV's API and returns
 a `MediaSourceInfo` per channel that asks for direct play:
 
 ```csharp
@@ -103,7 +103,7 @@ Whatever is attempted, verify it empirically: build a minimal tuner host, point 
 client at it, and confirm from Dashboard → Logs that no ffmpeg process starts.
 
 If the profile blocks it, the fallback is the older approach: inject a client
-script that forces hls.js for JellyTTV URLs. Note that this repository already
+script that forces hls.js for FlinchTV URLs. Note that this repository already
 tried DOM and script injection in the now-abandoned `jellyfin-plugin-jellyttv`,
 and it broke repeatedly across Jellyfin versions. Treat it as the fallback, not
 the plan.
@@ -112,7 +112,7 @@ the plan.
 
 Two honest fallbacks, neither of them this plugin:
 
-1. **Accept the remux.** This is what JellyTTV does today. The timeline is never
+1. **Accept the remux.** This is what FlinchTV does today. The timeline is never
    cut, so there is no jump for the demuxer to mishandle; what remains is the
    freeze at a format change, which is a known and bounded cost.
 2. **Stop serving a manifest.** A single continuous MPEG-TS byte stream at an

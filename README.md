@@ -1,7 +1,7 @@
-# JellyTTV
+# FlinchTV
 
 <p align="center">
-  <img src="backend/app/icons/icon-512.png" width="128" height="128" alt="JellyTTV" />
+  <img src="backend/app/icons/icon-512.png" width="128" height="128" alt="FlinchTV" />
 </p>
 
 Self-hosted Twitch companion: watch your channels ad-free in its own web app, get go-live push
@@ -13,13 +13,13 @@ real EPG), and past broadcasts as **episodes** of a per-channel series.
   **full quality** and only switches to Twitch's never-ad-stitched 360p source for the length of an
   ad break, then switches back. You can also lock it to *360p ad-free* from the player. It includes
   Twitch chat, picture-in-picture, keyboard shortcuts, and automatic recovery from stalls.
-- **Installable app with go-live alerts** — JellyTTV is a PWA. Install it to your phone or
+- **Installable app with go-live alerts** — FlinchTV is a PWA. Install it to your phone or
   desktop, turn on notifications, and it pushes to every subscribed device when a channel goes
   live; tapping the notification opens the stream. No Jellyfin client or plugin needed.
-- **Live TV** — JellyTTV serves a dynamic M3U playlist and XMLTV guide. Point Jellyfin's *M3U
+- **Live TV** — FlinchTV serves a dynamic M3U playlist and XMLTV guide. Point Jellyfin's *M3U
   Tuner* at it and every tracked channel becomes a Live TV channel showing the current title,
   category and viewer count in the guide.
-- **No ads in Jellyfin either** — Jellyfin plays at **full quality** too. During a break JellyTTV
+- **No ads in Jellyfin either** — Jellyfin plays at **full quality** too. During a break FlinchTV
   switches to a clean copy of the very same picture from another Twitch player type (the same
   segments, byte for byte, so the switch is seamless) and hands Jellyfin one continuous stream. If
   part of a break has no clean copy, the picture holds on its last frame with silence instead of
@@ -32,7 +32,7 @@ real EPG), and past broadcasts as **episodes** of a per-channel series.
   fallback when you don't.
 - **One-command install** — Docker Compose, a setup wizard, and a React dashboard for everything.
 
-> **Use responsibly.** JellyTTV is for personal use with content you are entitled to access. You
+> **Use responsibly.** FlinchTV is for personal use with content you are entitled to access. You
 > are responsible for complying with the [Twitch Terms of Service](https://www.twitch.tv/p/legal/terms-of-service/)
 > and Developer Agreement.
 
@@ -41,11 +41,11 @@ real EPG), and past broadcasts as **episodes** of a per-channel series.
 ## Quick start
 
 ```bash
-git clone https://github.com/wyatts97/jellyttv.git
-cd jellyttv
+git clone https://github.com/wyatts97/flinchtv.git
+cd flinchtv
 cp .env.example .env
 
-# Generate a session secret and paste it into .env as JELLYTTV_SESSION_SECRET
+# Generate a session secret and paste it into .env as FLINCHTV_SESSION_SECRET
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 docker compose up -d
@@ -73,7 +73,7 @@ Twitch Helix + EventSub
           │
           ▼
 ┌──────────────────────────────┐
-│          jellyttv            │  FastAPI: dashboard, tuner, live stream, webhooks,
+│          flinchtv            │  FastAPI: dashboard, tuner, live stream, webhooks,
 │  /api  /tuner  /stream  /vod │  plus in-process background jobs (sync, downloads,
 └───┬──────────────────────┬───┘  retention, EventSub)
     │                      │
@@ -113,11 +113,11 @@ Episode numbers are deterministic — season is the broadcast year, episode is
 ## Watching in the browser
 
 Open **Watch** in the sidebar, or click any live card on the Dashboard. The player gets its
-playlist from JellyTTV, which detects ads and switches to a clean copy of the stream. JellyTTV asks
+playlist from FlinchTV, which detects ads and switches to a clean copy of the stream. FlinchTV asks
 Twitch for playback tokens the same way Twitch's own player does, so finding that clean copy takes
 well under a second and starting a stream no longer waits on a `streamlink` launch. The browser fetches the video itself straight from Twitch's CDN, so watching
 costs your server almost no bandwidth. Turn on *Settings → Built-in player → Stream video through
-JellyTTV* only if the viewing device can't reach Twitch.
+FlinchTV* only if the viewing device can't reach Twitch.
 
 | Player source | What you get |
 |---|---|
@@ -130,15 +130,15 @@ send messages.
 
 ### Install the app and get go-live notifications
 
-1. Open JellyTTV over **HTTPS** (for example with `docker compose --profile with-caddy up -d`).
+1. Open FlinchTV over **HTTPS** (for example with `docker compose --profile with-caddy up -d`).
    Browsers refuse Web Push on plain `http://`, except on `localhost`.
 2. Install it: *Install app* in Settings, or the browser's install button. On **iPhone/iPad**,
-   tap *Share → Add to Home Screen*, then open JellyTTV from the home screen, because iOS only
+   tap *Share → Add to Home Screen*, then open FlinchTV from the home screen, because iOS only
    allows push inside an installed app.
 3. *Settings → Go-live notifications → Enable notifications*, once on each device. *Send test*
    confirms delivery. Mute individual channels with the bell on the Channels page.
 
-Notifications are sent by JellyTTV itself (standard Web Push with a key generated for your
+Notifications are sent by FlinchTV itself (standard Web Push with a key generated for your
 install). They don't depend on Jellyfin.
 
 ## Configuration
@@ -149,15 +149,15 @@ SQLite, with credentials encrypted at rest.
 
 | Environment variable | Default | Purpose |
 |---|---|---|
-| `JELLYTTV_PORT` | `8730` | Published HTTP port |
+| `FLINCHTV_PORT` | `8730` | Published HTTP port |
 | `MEDIA_ROOT` | `./data/media` | Library tree; mount this into Jellyfin |
 | `CONFIG_ROOT` | `./data/config` | SQLite DB + encryption key |
-| `JELLYTTV_SESSION_SECRET` | — | **Required.** Signs admin session cookies |
-| `JELLYTTV_PUBLIC_BASE_URL` | empty | Public HTTPS URL; enables EventSub webhooks |
+| `FLINCHTV_SESSION_SECRET` | — | **Required.** Signs admin session cookies |
+| `FLINCHTV_PUBLIC_BASE_URL` | empty | Public HTTPS URL; enables EventSub webhooks |
 | `PUID` / `PGID` | `1000` | Run as this uid/gid so Jellyfin can read the files |
-| `JELLYTTV_LOG_LEVEL` | `INFO` | `DEBUG` for verbose resolver/proxy logs |
+| `FLINCHTV_LOG_LEVEL` | `INFO` | `DEBUG` for verbose resolver/proxy logs |
 
-Everything runs in one container (`jellyttv`); background jobs run inside it, so there is no
+Everything runs in one container (`flinchtv`); background jobs run inside it, so there is no
 separate worker and no Redis. Optional compose profile:
 
 ```bash
@@ -165,6 +165,27 @@ docker compose --profile with-caddy up -d      # auto-HTTPS reverse proxy (enabl
 ```
 
 ---
+
+### Upgrading from JellyTTV
+
+FlinchTV was called JellyTTV. An existing install needs no edits to keep its data:
+
+- `.env` can keep its `JELLYTTV_*` names; each one stands in for its `FLINCHTV_*` twin.
+- The database stays `jellyttv.db` while that is the only one in `data/config`.
+- Jellyfin tuners that send the old `X-JellyTTV-Key` header still work.
+- Saved player preferences (volume, mode, chat width) carry over.
+
+The compose project and container are now `flinchtv`, so stop the old ones once before starting
+the new ones (otherwise both claim port 8730):
+
+```bash
+docker compose -p jellyttv down
+docker compose up -d --build
+```
+
+Everyone is signed out once, because the session cookie was renamed. If Jellyfin reaches this app
+by its old container name (`http://jellyttv:8730`), update **Settings → FlinchTV base URL** and the
+tuner URLs in Jellyfin.
 
 ## Documentation
 

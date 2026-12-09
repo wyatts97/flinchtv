@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "JellyTTV",
-  "short_name": "JellyTTV",
-  "description": "Watch your Twitch channels ad-free, get go-live alerts, and bridge them into Jellyfin.",
+  "name": "FlinchTV",
+  "short_name": "FlinchTV",
+  "description": "Watch your Twitch channels ad-free, archive their VODs, and get go-live alerts.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

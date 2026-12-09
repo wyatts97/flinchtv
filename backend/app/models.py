@@ -68,21 +68,21 @@ class Settings(SQLModel, table=True):
     notify_title_template: str = "{display_name} is live"
     notify_body_template: str = "{title}"
 
-    # Go-live Web Push, delivered by JellyTTV's own PWA to every subscribed
+    # Go-live Web Push, delivered by FlinchTV's own PWA to every subscribed
     # device. The VAPID key pair is generated on first read (see
     # settings_store.get_settings_row); the private half is encrypted at rest.
     webpush_enabled: bool = True
     vapid_public_key: str | None = None
     vapid_private_key_enc: str | None = None
 
-    # Stream the built-in web player's segments through JellyTTV instead of
+    # Stream the built-in web player's segments through FlinchTV instead of
     # letting the browser fetch them from Twitch's CDN directly. Costs upload
     # bandwidth; only needed when the viewing device cannot reach Twitch.
     web_proxy_segments: bool = False
 
     # Base url of THIS service as reachable from the Jellyfin server.
     # Used inside .strm files and for the M3U/XMLTV urls shown in the UI.
-    # e.g. http://jellyttv:8730 or http://192.168.1.10:8730
+    # e.g. http://flinchtv:8730 or http://192.168.1.10:8730
     self_base_url: str | None = None
 
     # Tuner / proxy behaviour

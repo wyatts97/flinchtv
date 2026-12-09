@@ -12,7 +12,7 @@ from app.config import get_config
 from app.db import get_db
 from app.services.settings_store import get_settings_row
 
-SESSION_SALT = "jellyttv.session"
+SESSION_SALT = "flinchtv.session"
 
 
 def _serializer() -> URLSafeTimedSerializer:
@@ -88,7 +88,12 @@ async def check_tuner_token(session: AsyncSession, request: Request, key: str | 
     expected = row.tuner_token
     if not expected:
         return
-    provided = key or request.headers.get("x-jellyttv-key")
+    # The header was x-jellyttv-key before the rename; tuners set up then still send it.
+    provided = (
+        key
+        or request.headers.get("x-flinchtv-key")
+        or request.headers.get("x-jellyttv-key")
+    )
     if provided == expected:
         return
     # A logged-in admin can also hit these directly from the UI for debugging.

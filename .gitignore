@@ -21,3 +21,4 @@ config/
 playwright-report/
 test-results/
 TTV-AB
+/.claude

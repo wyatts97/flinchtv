@@ -86,9 +86,9 @@ cd backend
 python -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 
-export JELLYTTV_SESSION_SECRET=dev-secret
-export JELLYTTV_CONFIG_DIR=../data/config
-export JELLYTTV_MEDIA_ROOT=../data/media
+export FLINCHTV_SESSION_SECRET=dev-secret
+export FLINCHTV_CONFIG_DIR=../data/config
+export FLINCHTV_MEDIA_ROOT=../data/media
 
 .venv/bin/python -m uvicorn app.main:app --reload --port 8730
 ```
@@ -148,7 +148,7 @@ adding a nullable column requires no migration step for users. Renames, type cha
   files.
 - **Segments are redirected, not proxied,** by default. Rewriting a few KB of playlist text is
   cheap; relaying gigabytes of video is not.
-- **Episode numbers are computed, not sequential,** so two instances of JellyTTV pointed at the same
+- **Episode numbers are computed, not sequential,** so two instances of FlinchTV pointed at the same
   channel produce identical numbering and nothing renumbers when an old VOD is discovered late.
 - **Writes are atomic** (temp file + `os.replace`) so a Jellyfin scan never reads a half-written NFO.
 - **The ad heuristic is isolated** in `services/hls.py`. Twitch will change its format; that file and

@@ -18,7 +18,7 @@ SETUP_PAYLOAD = {
     "password": "supersecret123",
     "twitch_client_id": "cid",
     "twitch_client_secret": "csecret",
-    "self_base_url": "http://jellyttv:8730",
+    "self_base_url": "http://flinchtv:8730",
 }
 NATIVE_URL = "https://video-weaver.a.hls.ttvnw.net/v1/playlist/native.m3u8"
 ADFREE_URL = "https://video-weaver.b.hls.ttvnw.net/v1/playlist/pbyp.m3u8"
@@ -87,7 +87,7 @@ async def test_bridged_mode_plays_native_quality_with_direct_cdn_segments(client
     assert response.status_code == 200
     assert "native100.ts" in response.text
     # Straight to Twitch's CDN - never `self_base_url`, which is Jellyfin's view.
-    assert "jellyttv:8730" not in response.text
+    assert "flinchtv:8730" not in response.text
     call = client.resolved[-1]
     assert call["quality"] == "1080p60"
     assert call["player_type"] != resolver.AD_FREE_PLAYER_TYPE

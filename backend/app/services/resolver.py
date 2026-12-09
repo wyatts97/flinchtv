@@ -173,7 +173,7 @@ def _twitch_args(
     args: list[str] = []
     # This install's device id, on both header spellings Twitch accepts. It used
     # to be the literal `twitch-web-wall-mason`, which every ad-block script
-    # publishes and every JellyTTV install therefore shared - a single string
+    # publishes and every FlinchTV install therefore shared - a single string
     # Twitch could match on, describing thousands of viewers as one. A stable
     # per-install id is the opposite trade: it says "one returning viewer", and
     # it says the same thing to the ad-event report (services.ad_events), which

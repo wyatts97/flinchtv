@@ -19,6 +19,7 @@ import {
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { useDismissableLayer } from '@/lib/a11y'
+import { appIconFiles, useAppIcon } from '@/lib/appIcon'
 import { useUiState } from '@/lib/uiState'
 import { cn } from '@/lib/utils'
 import { Button } from './ui'
@@ -223,20 +224,21 @@ function Nav({ rail }: { rail?: boolean }) {
 }
 
 function Brand({ compact, rail }: { compact?: boolean; rail?: boolean }) {
+  const appIcon = useAppIcon()
   return (
     <div className={cn('flex items-center gap-2.5', rail && 'justify-center')}>
       <img
-        src="/icon-192.png"
-        alt="JellyTTV"
+        src={appIconFiles(appIcon).tile}
+        alt="FlinchTV"
         className="size-8 shrink-0 rounded-lg"
       />
       {!compact && !rail && (
         <div className="leading-tight">
-          <p className="text-sm font-semibold text-white">JellyTTV</p>
+          <p className="text-sm font-semibold text-white">FlinchTV</p>
           <p className="text-xs text-ink-400">Twitch, ad-free</p>
         </div>
       )}
-      {compact && <p className="text-sm font-semibold text-white">JellyTTV</p>}
+      {compact && <p className="text-sm font-semibold text-white">FlinchTV</p>}
     </div>
   )
 }

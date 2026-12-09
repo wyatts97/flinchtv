@@ -21,8 +21,8 @@ FROM python:3.12-slim AS runtime
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
-    JELLYTTV_CONFIG_DIR=/config \
-    JELLYTTV_MEDIA_ROOT=/media/twitch
+    FLINCHTV_CONFIG_DIR=/config \
+    FLINCHTV_MEDIA_ROOT=/media/twitch
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \

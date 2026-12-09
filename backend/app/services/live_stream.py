@@ -1,7 +1,7 @@
 """Live channels as one continuous MPEG-TS stream, straight from streamlink.
 
 This replaces serving Jellyfin a playlist we rewrote ourselves. That design made
-JellyTTV a stateful live HLS origin in front of Jellyfin's ffmpeg, and every way
+FlinchTV a stateful live HLS origin in front of Jellyfin's ffmpeg, and every way
 it could be imperfect froze playback: a recreated session restarting the media
 sequence at 0 (ffmpeg waits for the old sequence to come back, then gives up), a
 dead upstream url served from cache for an hour, resolves cancelled by a render

@@ -54,7 +54,7 @@ log = get_logger(__name__)
 
 # What the session is told a hold segment's url is. Never fetched: the splicer
 # makes the hold itself.
-HOLD_SCHEME = "jellyttv-hold:"
+HOLD_SCHEME = "flinchtv-hold:"
 
 # The hold asset the browser path serves, used here only for its silent audio.
 HOLD_SEGMENT_PATH = Path(__file__).resolve().parent.parent / "assets" / "hold.ts"

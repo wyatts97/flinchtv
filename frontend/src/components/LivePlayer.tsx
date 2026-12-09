@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils'
 /**
  * The built-in live player.
  *
- * hls.js plays the playlist JellyTTV's session engine produces for the browser:
+ * hls.js plays the playlist FlinchTV's session engine produces for the browser:
  * full quality, with an ad break covered by a clean copy of the stream (a short
  * 360p bridge, then a full-quality backup). Everything that made Jellyfin's
  * ffmpeg freeze - a resolution change mid-stream, a discontinuity - is ordinary
@@ -649,7 +649,7 @@ export function LivePlayer({
     if (typeof MediaMetadata !== 'undefined') {
       session.metadata = new MediaMetadata({
         title: title ?? login,
-        artist: 'JellyTTV',
+        artist: 'FlinchTV',
         artwork: poster ? [{ src: new URL(poster, window.location.href).href }] : [],
       })
     }

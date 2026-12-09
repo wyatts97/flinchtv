@@ -91,7 +91,7 @@ def make_resolve(url: str = "https://video-weaver.a.hls.ttvnw.net/v1/playlist/x.
     return resolve, calls
 
 
-HOLD_URI_PREFIX = "https://jellyttv.test/hls/adapt/hold?seq="
+HOLD_URI_PREFIX = "https://flinchtv.test/hls/adapt/hold?seq="
 
 
 def hold_uri(seq: int) -> str:

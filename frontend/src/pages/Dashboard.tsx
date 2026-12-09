@@ -53,7 +53,7 @@ export default function Dashboard() {
     <div className="space-y-6">
       <PageHeader
         title="Dashboard"
-        description={`${data.channels.enabled} of ${data.channels.total} channels enabled · JellyTTV v${data.version}`}
+        description={`${data.channels.enabled} of ${data.channels.total} channels enabled · FlinchTV v${data.version}`}
       />
 
       <SetupWarnings data={data} />

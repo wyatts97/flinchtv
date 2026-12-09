@@ -160,10 +160,10 @@ def test_ads_are_kept_when_stripping_is_disabled():
 
 def test_segments_can_be_routed_through_a_rewriter():
     def rewrite(url: str) -> str:
-        return f"https://jellyttv.local/hls/x/seg?u={url}"
+        return f"https://flinchtv.local/hls/x/seg?u={url}"
 
     result = rewrite_playlist(CLEAN_MEDIA, BASE, rewrite_uri=rewrite)
-    assert result.text.count("https://jellyttv.local/hls/x/seg?u=") == 3
+    assert result.text.count("https://flinchtv.local/hls/x/seg?u=") == 3
 
 
 def test_prefetch_tags_are_collected_but_never_emitted():

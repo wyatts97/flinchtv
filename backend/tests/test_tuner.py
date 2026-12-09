@@ -34,14 +34,14 @@ def _channel(login: str, *, live: bool, enabled: bool = True, live_enabled: bool
 
 def test_m3u_contains_matching_tvg_ids_and_stream_urls():
     channels = [_channel("alpha", live=True), _channel("beta", live=False)]
-    playlist = build_m3u(channels, base_url="http://jellyttv:8730", token="tok123")
+    playlist = build_m3u(channels, base_url="http://flinchtv:8730", token="tok123")
 
     assert playlist.startswith("#EXTM3U")
-    assert 'x-tvg-url="http://jellyttv:8730/tuner/guide.xml"' in playlist
+    assert 'x-tvg-url="http://flinchtv:8730/tuner/guide.xml"' in playlist
     assert 'tvg-id="twitch.alpha"' in playlist
     assert 'tvg-logo="https://cdn.example/alpha.png"' in playlist
     assert 'group-title="Twitch"' in playlist
-    assert "http://jellyttv:8730/stream/alpha.ts?key=tok123" in playlist
+    assert "http://flinchtv:8730/stream/alpha.ts?key=tok123" in playlist
     # Offline channels are retained by default so Jellyfin channel ids stay stable.
     assert 'tvg-id="twitch.beta"' in playlist
 

@@ -4,8 +4,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/api'
 import { Button, Card, CardBody, Field, Input } from '@/components/ui'
+import { appIconFiles, useAppIcon } from '@/lib/appIcon'
 
 export default function Login() {
+  const appIcon = useAppIcon()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const navigate = useNavigate()
@@ -25,10 +27,8 @@ export default function Login() {
     <div className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <span className="grid size-11 place-items-center rounded-xl bg-gradient-to-br from-twitch-500 to-jelly-500 text-lg font-bold text-white">
-            J
-          </span>
-          <h1 className="text-lg font-semibold text-white">Sign in to JellyTTV</h1>
+          <img src={appIconFiles(appIcon).tile} alt="" className="size-11 rounded-xl" />
+          <h1 className="text-lg font-semibold text-white">Sign in to FlinchTV</h1>
         </div>
         <Card>
           <CardBody>
