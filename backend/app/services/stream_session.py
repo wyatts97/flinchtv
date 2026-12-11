@@ -103,6 +103,33 @@ PDT_GAP_TOLERANCE = 0.5
 SESSION_IDLE_SECONDS = 90.0
 SESSION_MAX_SECONDS = 6 * 60 * 60
 
+# The opening of a session. A preroll on the very first playlist used to be held
+# on black for a whole poll, because the warm pool was only created by that
+# poll and nothing was ready when the ad was seen. The pool is now started
+# before the first resolve, and a preroll on the first playlist waits - briefly,
+# bounded - for a clean backup instead of opening on black. The same approach
+# is described in Twitch Retold's published RetoldShield telemetry: a backup
+# ready by the first media playlist, waited for up to 3s on a channel's first
+# open and 0.7s on returning to one whose backups were kept.
+OPENING_BACKUP_WAIT_SECONDS = 3.0
+REENTRY_BACKUP_WAIT_SECONDS = 0.7
+# Whatever the wait, the opening poll as a whole is kept inside this, measured
+# from when it took the session lock, so the router's playlist deadline
+# (6s, `routers.hls.PLAYLIST_DEADLINE_SECONDS`) is never what ends it.
+OPENING_POLL_BUDGET_SECONDS = 4.0
+# Pool refreshes the opening wait may sit through. The first is usually the one
+# started before the resolve; the second is the one that may send a scout,
+# since only a session that has seen the preroll asks for scouts.
+OPENING_MAX_SEARCHES = 2
+
+# How long a closed session's warm pool is kept for the channel's next session.
+# A returning viewer then starts from tokens that have already had their
+# preroll instead of minting new ones that are about to be given one.
+RETAINED_POOL_SECONDS = 300.0
+# Tokens older than this are not kept: an usher token lasts about 20 minutes,
+# and one about to expire is no backup.
+RETAINED_TOKEN_MAX_AGE_SECONDS = 15 * 60.0
+
 # Upstream statuses that mean "this weaver URL is dead, get a new one".
 _DEAD_STATUSES = frozenset({0, 400, 403, 404, 410})
 
@@ -300,6 +327,10 @@ class StreamSession:
     in_break: bool = False
     serving_backup: bool = False
     clean_native_polls: int = 0
+    # Started from a warm pool kept from this channel's previous session.
+    reentry: bool = False
+    # `warm_up` has started this session's pool ahead of its first poll.
+    warm_started: bool = False
 
     # Clean candidates held ready for the next time one is needed, best first.
     spares: list[BackupCandidate] = field(default_factory=list)
@@ -388,6 +419,8 @@ class StreamSession:
             "backup_player_type": self.backup.active.player_type if self.backup.active else None,
             "backup_quality": self.backup.active.quality if self.backup.active else None,
             "clean_native_polls": self.clean_native_polls,
+            # Started from the warm pool of this channel's previous session.
+            "reentry": self.reentry,
             # Set while the break is being covered by a degraded rendition that
             # is still waiting on a full-quality candidate.
             "serving_bridge": bool(
@@ -880,6 +913,36 @@ async def _take_spare(
     return taken
 
 
+async def _wait_for_spare(
+    session: StreamSession, backup: BackupFinder, fetch: Fetcher, budget: float
+) -> tuple[BackupCandidate, str] | None:
+    """Wait up to `budget` seconds for the pool to offer a clean spare.
+
+    Only for a session's opening playlist (see OPENING_BACKUP_WAIT_SECONDS):
+    there is nothing on screen yet, so a short wait shows up as a slightly later
+    start rather than as time behind the live edge, and it is what stops a
+    preroll opening the channel on black. The search itself is never cancelled
+    on timeout - its result still lands in `session.spares` for the next poll.
+    """
+    deadline = time.monotonic() + budget
+    for _ in range(OPENING_MAX_SEARCHES):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        task = session.backup_task if _search_in_flight(session) else None
+        if task is None:
+            task = _start_backup_search(session, backup)
+        if task is None:
+            return None
+        await asyncio.wait({task}, timeout=remaining)
+        if not task.done():
+            return None
+        taken = await _take_spare(session, fetch, time.monotonic())
+        if taken is not None:
+            return taken
+    return None
+
+
 def _promote(session: StreamSession, candidate: BackupCandidate, now: float) -> None:
     """Make a verified candidate the source the window is fed from."""
     session.backup.active = candidate
@@ -967,8 +1030,12 @@ async def _apply_backup(
     rewrite_uri: UriRewriter | None,
     now: float,
     hold_uri: HoldUri | None = None,
+    opening_wait: float = 0.0,
 ) -> bool:
     """Cover an ad break, and never let the ad through.
+
+    `opening_wait` is set only on a session's first playlist: how long a
+    break with no spare ready may wait for the pool before it is held.
 
     Returns True when the window was fed here this poll, so the caller knows not
     to fold the native poll as well. Returning False during a break does *not*
@@ -1008,6 +1075,16 @@ async def _apply_backup(
         # already held over) is what feeds the window.
         return False
     taken = await _take_spare(session, fetch, now)
+    if taken is None and opening_wait > 0:
+        waited_from = time.monotonic()
+        taken = await _wait_for_spare(session, backup, fetch, opening_wait)
+        log.info(
+            "opening preroll waited for a backup",
+            login=session.login,
+            covered=taken is not None,
+            reentry=session.reentry,
+            waited=round(time.monotonic() - waited_from, 3),
+        )
     if taken is None:
         # Nothing ready. Hold this poll and have a candidate by the next one.
         _start_backup_search(session, backup)
@@ -1303,11 +1380,69 @@ async def _poll_upstream(
 
 
 # ------------------------------------------------------------------ public api
+# Warm pools of recently closed sessions, by (login, quality): when they were
+# put aside and the pool itself. See RETAINED_POOL_SECONDS.
+_retained: dict[tuple[str, str], tuple[float, BackupState]] = {}
+
+
+def _retain_pool(session: StreamSession, now: float) -> None:
+    """Keep a closing session's warm pool for the channel's next session.
+
+    Only the tokens are kept, with what was learned about each player type.
+    Nothing a closed session was in the middle of survives: its active backup,
+    its scouts (an opening's scout is useless to the next opening) and every
+    token's last verdict, which the next session's first refresh re-judges.
+    """
+    _cancel_backup_search(session)
+    state = session.backup
+    state.warm = {
+        pt: token
+        for pt, token in state.warm.items()
+        if now - token.born_at < RETAINED_TOKEN_MAX_AGE_SECONDS
+    }
+    if not state.warm:
+        return
+    for token in state.warm.values():
+        token.usable = False
+    state.active = None
+    state.searching = False
+    state.scout_wanted = False
+    state.scouts.clear()
+    state.scouts_this_break = 0
+    state.scouts_stitched_in_a_row = 0
+    # The next session has an opening of its own.
+    state.opened_at = None
+    _retained[(session.login, session.quality)] = (now, state)
+
+
+def _adopt_pool(session: StreamSession, now: float) -> None:
+    kept = _retained.pop((session.login, session.quality), None)
+    if kept is None:
+        return
+    retired_at, state = kept
+    if now - retired_at > RETAINED_POOL_SECONDS:
+        return
+    session.backup = state
+    session.reentry = True
+    log.info(
+        "reusing the warm backup pool from the channel's last session",
+        login=session.login,
+        tokens=len(state.warm),
+        idle=round(now - retired_at, 1),
+    )
+
+
+def _prune_retained(now: float) -> None:
+    for key in [k for k, (at, _) in _retained.items() if now - at > RETAINED_POOL_SECONDS]:
+        del _retained[key]
+
+
 async def _get_or_create(key: str, login: str, quality: str) -> StreamSession:
     async with _registry_lock:
         session = _sessions.get(key)
         if session is None:
             session = StreamSession(key=key, login=login, quality=quality)
+            _adopt_pool(session, time.monotonic())
             _sessions[key] = session
         return session
 
@@ -1371,6 +1506,14 @@ async def get_playlist(
                 from_cache=True,
             )
 
+        # Nothing served yet: this is the opening playlist. Start the warm pool
+        # now, so its tokens are minted alongside the native resolve rather
+        # than after it - a preroll on this very playlist then has a backup
+        # ready, or nearly so.
+        opening = session.last_rendered is None
+        if opening and backup is not None and strip_ads:
+            _start_backup_search(session, backup)
+
         try:
             parsed = await _poll_upstream(
                 session,
@@ -1426,6 +1569,12 @@ async def get_playlist(
             # Set before as well as after: a search started inside
             # `_apply_backup` on a break's first poll must already scout.
             _update_scouting(session, needs_cover=needs_cover)
+            opening_wait = 0.0
+            if opening:
+                opening_wait = min(
+                    REENTRY_BACKUP_WAIT_SECONDS if session.reentry else OPENING_BACKUP_WAIT_SECONDS,
+                    now + OPENING_POLL_BUDGET_SECONDS - time.monotonic(),
+                )
             served_backup = await _apply_backup(
                 session,
                 backup,
@@ -1435,6 +1584,7 @@ async def get_playlist(
                 rewrite_uri=rewrite_uri,
                 now=now,
                 hold_uri=hold_uri,
+                opening_wait=opening_wait,
             )
             _update_scouting(session)
             _maintain_spare(session, backup)
@@ -1537,17 +1687,38 @@ async def ensure(login: str, quality: str, variant: str | None = None) -> Stream
     return await _get_or_create(session_key(login, quality, variant), login, quality)
 
 
+def warm_up(session: StreamSession, backup: BackupFinder | None) -> None:
+    """Start a session's warm pool before its first playlist is asked for.
+
+    For a caller with work to do before the first poll - the master endpoint
+    resolves and probes the channel first - so the backup tokens are minted
+    alongside that work instead of after it. Only ever the pool's first
+    refresh: once it has searched, the session's polls keep it warm.
+    """
+    if backup is None or session.last_rendered is not None:
+        return
+    if session.warm_started or _search_in_flight(session):
+        return
+    session.warm_started = True
+    _start_backup_search(session, backup)
+
+
 def drop(login: str, quality: str, variant: str | None = None) -> None:
     session = _sessions.pop(session_key(login, quality, variant), None)
     if session is not None:
-        _cancel_backup_search(session)
+        _retain_pool(session, time.monotonic())
 
 
 def reset() -> None:
-    """Drop every session. Used by tests and by settings changes."""
+    """Drop every session. Used by tests and by settings changes.
+
+    Kept pools go too: a settings change can change which player types are
+    backups, or whether there are backups at all.
+    """
     for session in _sessions.values():
         _cancel_backup_search(session)
     _sessions.clear()
+    _retained.clear()
 
 
 def stats() -> list[dict]:
@@ -1565,7 +1736,8 @@ def sweep(now: float | None = None) -> int:
     for key in dead:
         session = _sessions.pop(key, None)
         if session is not None:
-            _cancel_backup_search(session)
+            _retain_pool(session, now)
+    _prune_retained(now)
     if dead:
         log.debug("swept idle stream sessions", count=len(dead))
     return len(dead)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -1354,3 +1355,163 @@ async def test_the_pool_is_asked_for_scouts_only_while_a_break_lacks_a_seasoned_
         session = await poll()
     assert not session.in_break
     assert session.backup.scout_wanted is False
+
+
+# --------------------------------------------------------- opening and re-entry
+async def test_a_preroll_on_the_opening_playlist_waits_for_a_backup_instead_of_black():
+    """The channel used to open on black whenever its first playlist had a preroll.
+
+    The warm pool was only created by that first poll, so nothing was ready
+    when the ad was seen. The pool now starts before the resolve, and the
+    opening poll waits briefly for it rather than holding.
+    """
+    native = [
+        build_playlist(start_seq=100, count=4, ad_at=102, ad_len=8, ad_duration=16.0),
+        build_playlist(start_seq=104, count=4, ad_at=102, ad_len=8, ad_duration=16.0),
+    ]
+    world = BackupWorld(native)
+    world.mirror(BACKUP_URL)
+
+    async def find_backup(state, quality, full_quality_only=False, native_url=None):
+        # Slower than the native resolve and fetch, as minting tokens is.
+        await asyncio.sleep(0.05)
+        return [candidate()]
+
+    renders, _, holds = await run_polls(world, 1, find_backup=find_backup)
+
+    assert renders[0].backup_player_type == "embed", "the opening preroll was not covered"
+    assert holds[0] == 0, "the channel opened on black with a backup on its way"
+    assert not [u for u in served_uris(renders) if "/ad1" in u], "an ad reached the player"
+    # The next refresh is still sleeping; cancel it while the loop is alive.
+    stream_session.reset()
+
+
+async def test_the_opening_wait_is_bounded(monkeypatch):
+    """A pool that never answers costs the opening a bounded wait, then a hold."""
+    monkeypatch.setattr(stream_session, "OPENING_BACKUP_WAIT_SECONDS", 0.1)
+    native = [build_playlist(start_seq=100, count=4, ad_at=102, ad_len=8, ad_duration=16.0)]
+    world = BackupWorld(native)
+
+    async def find_backup(state, quality, full_quality_only=False, native_url=None):
+        await asyncio.sleep(30)
+        return []
+
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    renders, _, holds = await run_polls(world, 1, find_backup=find_backup)
+
+    assert loop.time() - started < 1.0, "the opening wait was not bounded"
+    assert renders[0].backup_player_type is None
+    assert holds[0] > 0, "an uncovered preroll must be held, not shown"
+    session = stream_session.get("adapt", "best")
+    assert session.backup_task is not None and not session.backup_task.done(), (
+        "the search must outlive the wait, for the next poll to use"
+    )
+    stream_session.reset()
+
+
+async def test_only_the_opening_playlist_waits(monkeypatch):
+    """A midroll is covered from the warm pool as before: no wait added to a poll."""
+    waits: list[float] = []
+    real = stream_session._wait_for_spare
+
+    async def spy(session, backup, fetch, budget):
+        waits.append(budget)
+        return await real(session, backup, fetch, budget)
+
+    monkeypatch.setattr(stream_session, "_wait_for_spare", spy)
+    native = [
+        build_playlist(start_seq=100, count=4),
+        build_playlist(start_seq=104, count=4, ad_at=104, ad_len=8, ad_duration=16.0),
+    ]
+    world = BackupWorld(native)
+
+    async def find_backup(state, quality, full_quality_only=False, native_url=None):
+        return []
+
+    await run_polls(world, len(native), find_backup=find_backup)
+    assert waits == [], "a midroll waited as if it were the opening"
+
+
+def _warm_token(player_type: str, born_at: float):
+    from app.services.adblock import WarmToken
+
+    return WarmToken(
+        player_type=player_type,
+        quality="best",
+        url=f"https://video-weaver.b.hls.ttvnw.net/{player_type}.m3u8",
+        exact=True,
+        pixels=1920 * 1080,
+        is_bridge=False,
+        born_at=born_at,
+        usable=True,
+        seen_ads=True,
+    )
+
+
+async def test_a_returning_viewer_starts_from_the_last_sessions_warm_pool():
+    """Tokens that have had their preroll are kept for the channel's next session."""
+    now = time.monotonic()
+    session = await stream_session.ensure("adapt", "best")
+    session.backup.warm = {
+        "popout": _warm_token("popout", now - 60),
+        # Too close to its usher token's expiry to be worth keeping.
+        "ios": _warm_token("ios", now - stream_session.RETAINED_TOKEN_MAX_AGE_SECONDS - 1),
+    }
+    session.backup.opened_at = now - 60
+    session.backup.stitches = {"embed": 3}
+
+    stream_session.drop("adapt", "best")
+    again = await stream_session.ensure("adapt", "best")
+
+    assert again is not session
+    assert again.reentry is True
+    assert set(again.backup.warm) == {"popout"}, "an expiring token was kept"
+    token = again.backup.warm["popout"]
+    assert token.seasoned(time.monotonic()), "a kept token must still count its preroll"
+    assert token.usable is False, "a stale verdict must be re-judged, not trusted"
+    assert again.backup.opened_at is None, "the new session has an opening of its own"
+    assert again.backup.stitches == {"embed": 3}
+
+
+async def test_a_kept_pool_expires_and_a_settings_reset_discards_it():
+    session = await stream_session.ensure("adapt", "best")
+    session.backup.warm = {"popout": _warm_token("popout", time.monotonic())}
+    retired = time.monotonic()
+    stream_session._retain_pool(session, retired)
+    stream_session._sessions.pop(session.key)
+
+    fresh = stream_session.StreamSession(key=session.key, login="adapt", quality="best")
+    stream_session._adopt_pool(fresh, retired + stream_session.RETAINED_POOL_SECONDS + 1)
+    assert fresh.reentry is False and not fresh.backup.warm
+
+    session = await stream_session.ensure("adapt", "best")
+    session.backup.warm = {"popout": _warm_token("popout", time.monotonic())}
+    stream_session.drop("adapt", "best")
+    stream_session.reset()
+    again = await stream_session.ensure("adapt", "best")
+    assert again.reentry is False and not again.backup.warm
+
+
+async def test_a_swept_session_keeps_its_pool_for_the_next_one():
+    session = await stream_session.ensure("adapt", "best")
+    session.backup.warm = {"popout": _warm_token("popout", time.monotonic())}
+    assert stream_session.sweep(time.monotonic() + stream_session.SESSION_IDLE_SECONDS + 1) == 1
+    again = await stream_session.ensure("adapt", "best")
+    assert again.reentry is True and "popout" in again.backup.warm
+
+
+async def test_warm_up_starts_the_pool_once_before_the_first_poll():
+    searches = {"n": 0}
+
+    async def find_backup(state, quality, full_quality_only=False, native_url=None):
+        searches["n"] += 1
+        return []
+
+    session = await stream_session.ensure("adapt", "best")
+    stream_session.warm_up(session, find_backup)
+    await asyncio.sleep(0)
+    stream_session.warm_up(session, find_backup)
+    await asyncio.sleep(0)
+    stream_session.warm_up(session, None)
+    assert searches["n"] == 1

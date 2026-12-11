@@ -106,7 +106,7 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 
 ```bash
 cd backend
-python -m pytest -q                 # 302 tests
+python -m pytest -q                 # 309 tests
 python -m ruff check .
 python -m mypy app                  # advisory
 

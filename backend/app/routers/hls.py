@@ -349,6 +349,9 @@ async def master_playlist(
     # serves a *media* playlist despite its name. Check once per session and
     # remember, rather than re-fetching to re-decide on every poll.
     existing = await stream_session.ensure(login, quality)
+    # Mint the backup tokens while the channel is resolved and probed, so a
+    # preroll on the first playlist has one ready.
+    stream_session.warm_up(existing, _make_backup_finder(login, settings))
     if existing.is_master is not False:
         # Its own resolver, not the session's. A resolver treats every call after
         # its first as a recovery attempt and forces a fresh streamlink run, so
