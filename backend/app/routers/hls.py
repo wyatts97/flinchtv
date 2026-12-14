@@ -30,7 +30,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.db import get_db
 from app.logging_conf import get_logger
 from app.security import require_tuner_token
-from app.services import ad_events, adblock, hls, mpegts, resolver, stream_session
+from app.services import ad_events, adblock, hls, mpegts, recording, resolver, stream_session
 from app.services import channels as channel_service
 from app.services import http as shared_http
 from app.services.http import UPSTREAM_HEADERS
@@ -144,7 +144,12 @@ async def _fetch_playlist(url: str) -> tuple[int, str]:
     The session decides what a given status means - a 403 means the weaver url
     is dead and must be re-resolved, a 502 is worth retrying against the same
     url - so this must not collapse everything into one exception.
+
+    A channel's recording answers here too, cut into live-sized segments, which
+    is what lets the session treat it as just another backup.
     """
+    if recording.owns(url):
+        return await recording.fetch_playlist(url)
     try:
         response = await shared_http.get_client().get(url, headers=UPSTREAM_HEADERS)
     except httpx.HTTPError as exc:
@@ -276,6 +281,10 @@ def _make_backup_finder(
             full_quality_only=full_quality_only,
             # What the session is serving, so the search can match its picture.
             native_url=native_url,
+            # A recording runs seconds behind live, so only for a client that
+            # can wait that long for the first of it. ffmpeg reading the legacy
+            # HLS playlist cannot: to it, one that stops growing has ended.
+            use_recording=policy.hold_grace > 0,
         )
 
     return find
@@ -531,6 +540,12 @@ async def segment(
 
 async def proxy_segment(url: str) -> Response:
     """Stream one upstream segment through us. `url` must already be validated."""
+    if recording.is_piece(url):
+        data = await recording.fetch_piece(url)
+        if data is None:
+            raise HTTPException(status_code=502, detail="recording piece fetch failed")
+        return Response(data, media_type="video/mp2t", headers={"Cache-Control": "no-store"})
+
     client = shared_http.get_client()
     try:
         upstream_request = client.build_request(

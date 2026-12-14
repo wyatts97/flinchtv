@@ -36,7 +36,7 @@ from app.routers import hls as hls_router
 from app.routers.hls import PlaybackPolicy
 from app.security import AdminUser
 from app.services import channels as channel_service
-from app.services import stream_session, twitch_playback
+from app.services import recording, stream_session, twitch_playback
 from app.services.settings_store import ResolvedSettings, get_settings
 from app.util import iso_z, utcnow
 
@@ -79,12 +79,12 @@ def session_variant(mode: WatchMode) -> str:
 
 
 def _segment_rewriter(login: str, proxy: bool):
-    if not proxy:
-        # hls.js fetches Twitch's CDN directly; its edges answer with
-        # `Access-Control-Allow-Origin: *`.
-        return lambda url: url
-
     def rewrite(url: str) -> str:
+        # hls.js fetches live segments from Twitch's CDN directly; its edges
+        # answer with `Access-Control-Allow-Origin: *`. The recording CDN only
+        # allows twitch.tv, so its pieces always come through us.
+        if not proxy and not recording.is_piece(url):
+            return url
         return f"/api/watch/{quote(login)}/seg?u={hls_router.encode_url(url)}"
 
     return rewrite

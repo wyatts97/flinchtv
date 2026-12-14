@@ -135,6 +135,15 @@ def _pes_timestamps(data: bytes | bytearray, idx: int, end: int) -> tuple[int | 
     return pts, dts
 
 
+def video_pes_pts(data: bytes | bytearray, pos: int) -> int | None:
+    """The PTS of the video PES starting in this packet, if one does."""
+    idx = _payload_start(data, pos)
+    if idx is None or idx + 3 >= pos + PACKET_SIZE or not 0xE0 <= data[idx + 3] <= 0xEF:
+        return None
+    pts, _dts = _pes_timestamps(data, idx, pos + PACKET_SIZE)
+    return None if pts is None else _read_timestamp(data, pts)
+
+
 def shift_timestamps(data: bytes, ticks: int) -> bytes:
     """Shift every PTS, DTS and PCR in a transport stream by `ticks` (90kHz)."""
     out = bytearray(data)

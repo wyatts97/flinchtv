@@ -26,7 +26,8 @@ backend/
       twitch.py          Helix client + app-token lifecycle
       resolver.py        streamlink/yt-dlp -> playable url, with caching
       hls.py             playlist rewriting + Twitch ad detection  <-- most tested
-      adblock.py         backup-stream search across Twitch player types
+      adblock.py         backup-stream search: the recording, then other player types
+      recording.py       the channel's in-progress recording, cut into live segments
       stream_session.py  per-channel output continuity, ad-break coverage
       tuner.py           M3U / XMLTV generation
       library.py         .strm / NFO / artwork writing, pruning
@@ -106,7 +107,7 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 
 ```bash
 cd backend
-python -m pytest -q                 # 309 tests
+python -m pytest -q                 # 336 tests
 python -m ruff check .
 python -m mypy app                  # advisory
 

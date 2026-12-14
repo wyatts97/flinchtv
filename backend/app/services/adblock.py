@@ -62,6 +62,17 @@ follow from that:
   and offered again the moment its own pod ends - which, pods differing in
   length from token to token, is often well before the native stream's.
 
+**None of that is dependable any more**, which is why the pool is no longer the
+first thing a break relies on. Measured on 14 December 2026 over prerolls and
+midrolls on three channels: no fresh token was clean on its first fetch, and
+warm ones were clean for a quarter of a break at best. `picture-by-picture` minted
+the moment an ad appears - how CoolCmd's Alternate Player covers a break - was
+stitched every time as well; what it has going for it is a shorter preroll
+(about 12s against 57s). So the channel's own in-progress recording, which no
+ad is ever stitched into, now comes ahead of everything but a token that is
+clean at the same picture - see services.recording. The pool is what is left
+for channels that have no recording to use.
+
 That leaves the stream's very opening, where no token is through its preroll
 yet: every token was minted at the same moment and is stitched at the same
 moment. A fresh token used to have a clean opening of 5-9s before its preroll
@@ -80,7 +91,7 @@ from dataclasses import dataclass, field
 
 from app.crypto import random_device_id
 from app.logging_conf import get_logger
-from app.services import hls, twitch_playback
+from app.services import hls, recording, twitch_playback
 
 log = get_logger(__name__)
 
@@ -185,6 +196,9 @@ class BackupCandidate:
     found_at: float = field(default_factory=time.monotonic)
     # Whether the token had already had its preroll (see SEASON_SECONDS).
     seasoned: bool = True
+    # Costly to check - a whole segment is downloaded - so only checked when no
+    # better candidate has passed (see services.recording).
+    on_demand: bool = False
 
     def age(self, now: float) -> float:
         return now - self.found_at
@@ -263,6 +277,15 @@ class BackupState:
     # Scouts in a row this break that were already stitched on their first fetch.
     scouts_stitched_in_a_row: int = 0
     scouts_minted: int = 0
+    # The channel's in-progress recording, and when to look for one again after
+    # a failure (`time.monotonic`). See services.recording.
+    recording: recording.Recording | None = None
+    recording_retry_at: float = 0.0
+    recording_error: str | None = None
+
+    @property
+    def has_recording(self) -> bool:
+        return self.recording is not None and self.recording.ready
 
     def available_types(self, exclude: str | None, now: float) -> list[str]:
         """Player types worth minting, best first, minus the native one."""
@@ -543,6 +566,56 @@ def _wants_new_scout(state: BackupState, now: float, active_url: str | None) -> 
     return not reserve
 
 
+# How long an unexpected failure to look up a recording waits before another try.
+RECORDING_RETRY_SECONDS = 15.0
+
+
+async def _refresh_recording(
+    state: BackupState,
+    *,
+    login: str,
+    quality: str,
+    match: twitch_playback.Variant | None,
+    native_url: str | None,
+    user_token: str | None,
+    fetch,
+) -> None:
+    """Know where the channel's recording is before a break needs it.
+
+    A few small requests once per broadcast. Nothing of the recording itself is
+    downloaded until a break is actually covered from it.
+    """
+    found = state.recording
+    if found is not None and found.failures >= recording.MAX_FAILURES:
+        # Ended, or a new broadcast has its own.
+        log.info("recording stopped answering; looking it up again", login=login)
+        state.recording = found = None
+        state.recording_retry_at = time.monotonic() + RECORDING_RETRY_SECONDS
+    if found is None:
+        if time.monotonic() < state.recording_retry_at:
+            return
+        # Set first, so a lookup that dies any other way still backs off.
+        state.recording_retry_at = time.monotonic() + RECORDING_RETRY_SECONDS
+        try:
+            found = await recording.locate(
+                login, quality=quality, match=match, user_token=user_token
+            )
+        except recording.RecordingUnavailable as exc:
+            if str(exc) != state.recording_error:
+                log.info("no recording to cover breaks with", login=login, reason=str(exc)[:160])
+            state.recording_error = str(exc)
+            state.recording_retry_at = time.monotonic() + exc.retry_after
+            return
+        state.recording = found
+        state.recording_error = None
+    elif match is not None:
+        found.select(quality=quality, match=match)
+    if found.needs_anchor and found.zero_epoch is None and native_url:
+        status, playlist = await fetch(native_url)
+        if status == 200 and playlist:
+            found.zero_epoch = recording.broadcast_zero(playlist, native_url)
+
+
 async def find_backup(**kwargs) -> BackupCandidate | None:
     """The single best token usable right now. See `find_backups`."""
     ranked = await find_backups(**kwargs)
@@ -559,6 +632,7 @@ async def find_backups(
     user_token: str | None = None,
     full_quality_only: bool = False,
     native_url: str | None = None,
+    use_recording: bool = False,
 ) -> list[BackupCandidate]:
     """Refresh the warm pool and return every token usable right now, best first.
 
@@ -579,6 +653,10 @@ async def find_backups(
     preroll gap, or a new viewer already through its preroll - sits further
     down the list. Offering only the best is what held whole breaks on black
     with a clean token in the pool.
+
+    `use_recording` adds the channel's in-progress recording, ranked behind
+    only a seasoned token at the same picture: those cost the viewer no delay,
+    but nothing else here is as certain to be free of ads.
     """
     now = time.monotonic()
     state.searches += 1
@@ -611,6 +689,21 @@ async def find_backups(
                 ),
                 *(_check(state, token, fetch, login) for token in list(state.warm.values())),
                 *(_check_scout(state, scout, fetch) for scout in list(state.scouts)),
+                *(
+                    [
+                        _refresh_recording(
+                            state,
+                            login=login,
+                            quality=quality,
+                            match=match,
+                            native_url=native_url,
+                            user_token=user_token,
+                            fetch=fetch,
+                        )
+                    ]
+                    if use_recording
+                    else []
+                ),
                 return_exceptions=True,
             ),
             timeout=SEARCH_DEADLINE_SECONDS,
@@ -658,7 +751,7 @@ async def find_backups(
             BACKUP_PLAYER_TYPES.index(token.player_type),
         )
 
-    return [
+    ranked = [
         BackupCandidate(
             player_type=token.player_type,
             quality=token.quality,
@@ -670,3 +763,23 @@ async def find_backups(
         )
         for token in sorted(usable, key=rank)
     ]
+    found = state.recording
+    if (
+        use_recording
+        and found is not None
+        and found.ready
+        and found.url != active_url
+        and (found.exact or not full_quality_only)
+    ):
+        candidate = BackupCandidate(
+            player_type=recording.PLAYER_TYPE,
+            quality=found.variant.quality,
+            url=found.url,
+            playlist="",
+            is_bridge=not found.exact,
+            found_at=now,
+            on_demand=True,
+        )
+        ahead = sum(1 for c in ranked if c.seasoned and not c.is_bridge)
+        ranked.insert(ahead, candidate)
+    return ranked

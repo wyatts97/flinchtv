@@ -69,7 +69,11 @@ PLAYER_TYPES = (
 )
 
 
-# The one player type Twitch does not stitch ads into.
+# The one player type Twitch did not stitch ads into.
+#
+# That has changed: in December 2026 it carried prerolls and midrolls on every
+# channel tried, if shorter ones (see services.adblock). What follows is why it
+# was chosen.
 #
 # Measured live against three channels over seven ad breaks: every player type
 # offering the full rendition ladder - `web`, `embed`, `popout`, `mobile_web`,

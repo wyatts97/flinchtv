@@ -1515,3 +1515,76 @@ async def test_warm_up_starts_the_pool_once_before_the_first_poll():
     await asyncio.sleep(0)
     stream_session.warm_up(session, None)
     assert searches["n"] == 1
+
+
+# ------------------------------------------------------- the channel's recording
+def _recording(**kwargs):
+    from app.services import recording, twitch_playback
+
+    rendition = twitch_playback.Variant(
+        url=BACKUP_URL, group_id="chunked", name="1080p60", bandwidth=1, codecs=None,
+        width=1920, height=1080, frame_rate=60.0,
+    )
+    return recording.Recording(
+        login="adapt", video_id="1", variants=[rendition], variant=rendition, **kwargs
+    )
+
+
+async def test_an_on_demand_spare_is_only_checked_when_nothing_ahead_of_it_passed():
+    """Checking a recording downloads ten megabytes of it."""
+    native = one_segment_per_poll(6)
+    token = "https://video-weaver.c.hls.ttvnw.net/embed.m3u8"
+    world = BackupWorld(native)
+    world.mirror(token)
+    world.mirror(BACKUP_URL)
+
+    async def find_backup(state, quality, full_quality_only=False, native_url=None):
+        return [
+            candidate(token, player_type="embed"),
+            candidate(player_type="recording", on_demand=True),
+        ]
+
+    renders, _, _ = await run_polls(world, len(native), find_backup=find_backup)
+    assert renders[-1].backup_player_type == "embed"
+    assert BACKUP_URL not in world.fetches
+
+    stream_session.reset()
+    world.behaviour[token] = lambda n, seq, count: AD_MARKED_BACKUP.format(seq=seq, seq2=seq + 1)
+    world._native_fetch, _ = make_fetch(native)
+    renders, _, holds = await run_polls(world, len(native), find_backup=find_backup)
+    assert renders[4].backup_player_type == "recording", "it was not tried on the same poll"
+    assert holds[-1] == 0
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+async def test_a_break_waits_longer_when_a_recording_is_on_its_way(recorded):
+    """A recording's newest piece is up to 12s old.
+
+    Holding after the usual grace would commit black over moments that are about
+    to be covered. Only for a client that can wait at all, and only while there
+    is a recording: without one the break is held as soon as ever.
+    """
+    native = one_segment_per_poll(10)
+    world = BackupWorld(native)
+    world.behaviour[BACKUP_URL] = lambda n, seq, count: build_backup_playlist(
+        start_seq=100, count=seq + count - 100
+    )
+    polls = {"n": 0}
+
+    async def find_backup(state, quality, full_quality_only=False, native_url=None):
+        polls["n"] += 1
+        state.recording = _recording() if recorded else None
+        if not recorded or polls["n"] < 8:
+            return []
+        return [candidate(player_type="recording", on_demand=True)]
+
+    renders, _, holds = await run_polls(
+        world, len(native), find_backup=find_backup, hold_grace=2.5
+    )
+    if recorded:
+        assert holds[-1] == 0, f"held before the recording arrived: {holds}"
+        assert renders[-1].backup_player_type == "recording"
+        assert "bak104.ts" in renders[-1].text, "the break was not covered from its start"
+    else:
+        assert holds[5] > 0
+    assert_playlist_continuity([r.text for r in renders])

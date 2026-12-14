@@ -44,9 +44,9 @@ services beyond Twitch itself.
 ## Features
 
 - **Ad-free player.** Plays the channel at full quality. When Twitch starts an ad break, FlinchTV
-  switches to a clean copy of the same stream and back again when the break ends. If no clean copy
-  exists for a moment, the last frame stays on screen with a short *Skipping an ad break* note
-  instead of an ad. Includes Twitch chat, picture-in-picture, keyboard shortcuts and automatic
+  carries on from a clean copy of the same stream - usually the channel's own recording of the
+  broadcast - and switches back when the break ends. If there is no clean copy, the last frame
+  stays on screen with a short *Skipping an ad break* note instead of an ad. Includes Twitch chat, picture-in-picture, keyboard shortcuts and automatic
   recovery from stalls.
 - **Installable app with go-live alerts.** FlinchTV is a PWA: install it on your phone or desktop,
   enable notifications, and every subscribed device gets a push when a channel goes live. Tapping
@@ -175,10 +175,12 @@ settings must be right or the library will look wrong.
                       /tuner/guide.xml       (Jellyfin "Shows")
 ```
 
-- **Ads.** Twitch inserts ads separately for each playback session. While one session is in an ad
-  break, another is usually still showing the stream. FlinchTV keeps a few spare sessions warm,
-  watches every playlist for ad markers, and serves the segments from whichever session is clean,
-  so the player sees one continuous stream.
+- **Ads.** Twitch inserts ads into live playback sessions, but not into the recording it makes of
+  the broadcast, which runs a few seconds behind. FlinchTV watches every playlist for ad markers and
+  covers a break from that recording, cut back into the live segments it is made of, so the player
+  sees one continuous stream. The recording is relayed through your server while a break lasts. For
+  channels that keep no public recording it falls back to a few spare sessions, and shows whichever
+  of them is clean.
 - **Stable URLs.** Jellyfin and `.strm` files only ever see FlinchTV's own URLs (`/stream/…`,
   `/vod/…`). Short-lived Twitch tokens are re-resolved behind them, so playback and archived
   episodes keep working after Twitch's signed URLs expire.
@@ -251,7 +253,8 @@ talk it through. Please run the tests and the frontend build before sending a pu
 Ad blocking follows the technique worked out by **[TTV AB](https://github.com/GosuDRM/TTV-AB)** by
 GosuDRM: the backup-stream strategy (`backend/app/services/adblock.py`), its fast low-quality
 bridge and hold segment (`backend/app/services/stream_session.py`), and the ad-progress signalling
-(`backend/app/services/ad_events.py`). Used under its MIT-based licence with attribution, and
+(`backend/app/services/ad_events.py`). Covering a break from the channel's recording
+(`backend/app/services/recording.py`) is an idea from its version 42. Used under its MIT-based licence with attribution, and
 reimplemented from observed behaviour; no source was copied.
 
 Further refinements come from

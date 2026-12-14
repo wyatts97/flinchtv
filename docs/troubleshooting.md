@@ -200,14 +200,28 @@ black or frozen picture with that setting on is not ad handling — look at
 stream's clock) and `dropped` (segments that could not be fetched). Its session
 is the `jellyfin-ts` one in the session list below.
 
-That hold means no clean backup was found — not that ad blocking
-failed. Coverage comes from the backup search, which asks Twitch for the same
-channel on a different `playerType`; ads are stitched per token, so another
-token is usually still carrying the live video. When every player type is in the
-same break there is nothing to switch to, and the hold is what plays.
+That hold means no clean copy was found — not that ad blocking failed. Breaks
+are covered from the channel's own recording of the broadcast, which never has
+ads in it. A channel without a usable one falls back to asking Twitch for the
+same stream on a different `playerType`, and since late 2026 those nearly always
+carry the same ads — so on these channels a break is mostly the hold:
 
-`GET /api/debug/hls/sessions` separates the two cases:
+- channels that do not store past broadcasts;
+- channels whose past broadcasts are for subscribers only — a **user OAuth
+  token** (Settings → Twitch) of a subscribed account opens those;
+- channels whose recording is fragmented MP4, which FlinchTV cannot cut yet.
 
+A recording runs up to about 12 seconds behind live and grows ten seconds at a
+time. So the built-in player can pause for a moment as a break begins, and
+Jellyfin receives the stream in ten-second bursts until the break is over. A
+viewer who joined during a break stays that much further behind live. If
+breaks stutter rather than pause once, check that the server can download
+faster than the stream's own bitrate: recordings are relayed through it.
+
+`GET /api/debug/hls/sessions` separates the cases:
+
+- `recording` → the recording in use and how far behind live it is. When it is
+  null, `recording_error` says why the channel has none.
 - `stats.backup_polls` climbing → breaks are being covered. Every warm token in
   `spare_player_types` is re-checked on the poll that sees the break and the
   best clean one is spliced in there and then, so in the built-in player a
@@ -223,10 +237,11 @@ upstream and so avoids the question entirely.
 
 ## Ads still play
 
-- The reliable fix is **Settings → Always use the ad-free source**, which plays
-  a player type Twitch does not stitch ads into at all. Everything below is
-  about the fallback path used when that is off.
-- That fallback needs **Settings → Proxy playlists through FlinchTV**
+- **Settings → Always use the ad-free source** is no longer a fix. It plays a
+  360p source with fewer and shorter ads. It used to have none, but as of
+  December 2026 Twitch puts ads there too, so leave it off unless a channel has
+  no recording to cover breaks from. Everything below applies with it off.
+- Ad handling needs **Settings → Proxy playlists through FlinchTV**
   and **Block ads** both enabled.
 - Twitch changes its ad-stitching format periodically. Set `FLINCHTV_LOG_LEVEL=DEBUG` and look for
   `stripped twitch ad segments`. If the count is always 0 during an ad break, the detection heuristic
@@ -312,7 +327,7 @@ container.
   video through FlinchTV*.
 - A green *Ad break blocked — finding a clean source* badge that stays up for the whole break
   means no clean copy was found for this channel, and you are watching black filler. Check the logs
-  for `no clean backup found`. Switching the player to **360p ad-free** avoids breaks entirely.
+  for `no recording to cover breaks with`, which says why.
 
 ## Chat does not load next to the player
 

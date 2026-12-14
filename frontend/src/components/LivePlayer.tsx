@@ -99,9 +99,10 @@ const PIP_EXIT_SETTLE_MS = 500
 
 // In seconds, not segment counts: Twitch declares a 6s target duration for 2s
 // segments, so "3 target durations" would put the player 18s behind live.
-// 8s keeps a few segments of cushion for a source switch at an ad break.
-const LIVE_SYNC_SECONDS = 8
-const LIVE_MAX_LATENCY_SECONDS = 24
+// Sized for an ad break covered from the channel's recording, which is written
+// ten seconds at a time: at 8s the buffer ran dry as each one landed.
+const LIVE_SYNC_SECONDS = 12
+const LIVE_MAX_LATENCY_SECONDS = 30
 
 // Live playlists are cheap and the server answers a slow render with 503 +
 // Retry-After rather than making the player wait, so retry them generously.

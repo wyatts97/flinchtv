@@ -90,6 +90,13 @@ MAX_BACKUP_FAILURES = 2
 # does not, which would otherwise have every segment skipped as already covered.
 CLOCK_RESET_SECONDS = 20.0
 
+# How far the timeline may fall behind live before a break is held, on a channel
+# whose recording can cover it (see services.recording). A recording's newest
+# piece is up to 12s old, so the viewer's buffer runs down while the first one
+# is written; holding sooner would commit black over time that is about to be
+# covered. Past this the recording is not coming, and the hold is all there is.
+RECORDING_HOLD_GRACE_SECONDS = 16.0
+
 MIN_RESOLVE_INTERVAL = 5.0
 MAX_CONSECUTIVE_FAILURES = 3
 
@@ -442,6 +449,10 @@ class StreamSession:
             "backup_searching": self.backup.searching,
             "backup_last_attempt_s": self.backup.last_attempt_seconds,
             "backup_midrolls": self.backup.midrolls,
+            # The channel's own recording, the first resort for a break - and
+            # when there is none, why not.
+            "recording": self.backup.recording.snapshot() if self.backup.recording else None,
+            "recording_error": self.backup.recording_error,
             "backup_scout_wanted": self.backup.scout_wanted,
             "backup_scouts": [t.snapshot(now) for t in self.backup.scouts],
             "backup_scouts_minted": self.backup.scouts_minted,
@@ -883,26 +894,39 @@ async def _take_spare(
     stream, so the pool's favourite from the last poll is routinely dirty by
     the poll that needs it - and only checking that one is what held breaks on
     black while a clean token waited further down the list.
+
+    Except one marked `on_demand`, which costs a segment download to check: it
+    splits the list, and what follows it - and it itself - is only looked at
+    when nothing ahead of it passed.
     """
     candidates = [c for c in session.spares if eligible is None or eligible(c)]
     if not candidates:
         return None
-    verdicts = await asyncio.gather(*(_verify_spare(session, c, fetch, now) for c in candidates))
+    batches: list[list[BackupCandidate]] = [[]]
+    for candidate in candidates:
+        if candidate.on_demand:
+            batches += [[candidate], []]
+        else:
+            batches[-1].append(candidate)
 
     taken: tuple[BackupCandidate, str] | None = None
     rejected: list[BackupCandidate] = []
-    for candidate, (playlist, reason) in zip(candidates, verdicts, strict=True):
-        if reason is not None:
-            rejected.append(candidate)
-            log.info(
-                "discarding backup candidate (no longer clean)",
-                login=session.login,
-                player_type=candidate.player_type,
-                age=round(candidate.age(now), 1),
-                reason=reason,
-            )
-        elif taken is None:
-            taken = (candidate, playlist)
+    for batch in batches:
+        if taken is not None:
+            break
+        verdicts = await asyncio.gather(*(_verify_spare(session, c, fetch, now) for c in batch))
+        for candidate, (playlist, reason) in zip(batch, verdicts, strict=True):
+            if reason is not None:
+                rejected.append(candidate)
+                log.info(
+                    "discarding backup candidate (no longer clean)",
+                    login=session.login,
+                    player_type=candidate.player_type,
+                    age=round(candidate.age(now), 1),
+                    reason=reason,
+                )
+            elif taken is None:
+                taken = (candidate, playlist)
     # The ones that passed stay on offer for a hand-over; the pool's next
     # refresh replaces the whole list anyway.
     session.spares = [
@@ -1598,6 +1622,8 @@ async def get_playlist(
         # deployment with no backup search at all.
         removed = 0
         held = False
+        if hold_grace > 0 and session.backup.has_recording:
+            hold_grace = max(hold_grace, RECORDING_HOLD_GRACE_SECONDS)
         if not served_backup and strip_ads and hold_uri is not None:
             removed = _advance(
                 session,

@@ -155,3 +155,32 @@ def test_web_policies():
     assert adfree.hold is False
     assert hls_router._make_backup_finder("adapt", settings, adfree) is None
     assert hls_router._make_backup_finder("adapt", settings, bridged) is not None
+
+
+async def test_pieces_of_a_recording_come_through_us(client, monkeypatch):
+    """Its CDN answers browsers on twitch.tv only, so they cannot be fetched directly."""
+    from app.services import recording
+
+    piece = "https://d1.cloudfront.net/abc/chunked/7.ts#bytes=0-188"
+    live = "https://video-edge-1.abc.hls.ttvnw.net/v1/segment/a.ts"
+    rewrite = watch_router._segment_rewriter("adapt", proxy=False)
+    assert rewrite(live) == live
+    assert rewrite(piece).startswith("/api/watch/adapt/seg?u=")
+
+    asked: list[str] = []
+
+    async def fetch_piece(url: str):
+        asked.append(url)
+        return b"G" * 188 if len(asked) == 1 else None
+
+    monkeypatch.setattr(recording, "fetch_piece", fetch_piece)
+    served = await client.get(rewrite(piece))
+    assert (served.status_code, served.content) == (200, b"G" * 188)
+    assert served.headers["content-type"] == "video/mp2t"
+    assert asked == [piece]
+    assert (await client.get(rewrite(piece))).status_code == 502
+
+    elsewhere = rewrite("https://example.com/7.ts#bytes=0-188")
+    assert (await client.get(elsewhere)).status_code == 403, "an open relay"
+    client.cookies.clear()
+    assert (await client.get(rewrite(piece))).status_code == 401

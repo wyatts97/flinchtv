@@ -46,7 +46,7 @@ import httpx
 from app.config import get_config
 from app.logging_conf import get_logger
 from app.services import http as shared_http
-from app.services import live_stream, mpegts
+from app.services import live_stream, mpegts, recording
 from app.services.hls import OutputSegment
 from app.services.stream_session import StreamSession
 
@@ -329,6 +329,8 @@ FAILED_POLL_SECONDS = 2.0
 
 async def fetch_segment(url: str) -> bytes | None:
     """One segment's bytes from Twitch's CDN, or None after a retry."""
+    if recording.is_piece(url):
+        return await recording.fetch_piece(url) or await recording.fetch_piece(url)
     cfg = get_config()
     timeout = httpx.Timeout(cfg.live_segment_timeout_seconds, connect=5.0)
     for _ in range(2):
