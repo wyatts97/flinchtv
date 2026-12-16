@@ -715,7 +715,7 @@ def _advance(
                 # folded before it, or the time it stands for would be skipped
                 # instead of covered.
                 break
-            _append_hold_for(session, hold_uri, seg.duration, now)
+            _append_hold_for(session, hold_uri, seg, now)
             session.seen[key] = (session.next_seq - 1, now + SEEN_TTL)
             _extend_timeline(session, seg, ad=True)
             prev_index = seg.index
@@ -748,6 +748,7 @@ def _advance(
             program_date_time=seg.program_date_time,
             byterange=seg.byterange,
             discontinuity=discontinuity,
+            init_map=seg.init_map,
         )
         session.next_seq += 1
         session.window.append(out)
@@ -790,7 +791,19 @@ def _pdt_gap(session: StreamSession, seg: UpstreamSegment) -> bool:
 HOLD_SEGMENT_SECONDS = 1.0
 
 
-def _append_hold(session: StreamSession, hold_uri: HoldUri, now: float) -> None:
+# Asks the hold route for MP4 instead of MPEG-TS, and for the header that goes
+# with it.
+HOLD_MP4 = "container=mp4"
+HOLD_MP4_INIT = f"{HOLD_MP4}&init=1"
+
+
+def _with_query(uri: str, query: str) -> str:
+    return f"{uri}{'&' if '?' in uri else '?'}{query}"
+
+
+def _append_hold(
+    session: StreamSession, hold_uri: HoldUri, now: float, *, fmp4: bool = False
+) -> None:
     """Commit one hold segment: our own black, silent, decodable second.
 
     This is TTV-AB's `_createEmptyAdHoldPlaylist`, and it exists because the two
@@ -807,12 +820,22 @@ def _append_hold(session: StreamSession, hold_uri: HoldUri, now: float) -> None:
     Each hold gets a fresh `hold_seq` so its uri is unique - the `seen` map is
     keyed by uri, and a repeated one would be recognised as already-served and
     silently dropped, which is exactly the static playlist this avoids.
+
+    `fmp4` asks for the hold as fragmented MP4, for a channel that is delivered
+    that way: a player cannot go from one container to the other mid-stream, and
+    an MPEG-TS hold froze it for the rest of the break.
     """
     session.hold_seq += 1
+    uri = hold_uri(session.hold_seq)
+    init_map = None
+    if fmp4:
+        uri = _with_query(uri, HOLD_MP4)
+        # One url for every hold, so the player fetches the header once.
+        init_map = f'#EXT-X-MAP:URI="{_with_query(hold_uri(0), HOLD_MP4_INIT)}"'
     key = f"hold:{session.generation}:{session.hold_seq}"
     out = OutputSegment(
         seq=session.next_seq,
-        uri=hold_uri(session.hold_seq),
+        uri=uri,
         duration=HOLD_SEGMENT_SECONDS,
         key=key,
         title="live",
@@ -820,6 +843,7 @@ def _append_hold(session: StreamSession, hold_uri: HoldUri, now: float) -> None:
         # same source as the one before, and a marker per segment would inflate
         # DISCONTINUITY-SEQUENCE into nonsense as they scroll off.
         discontinuity=not session.holding or session.pending_discontinuity,
+        init_map=init_map,
     )
     session.pending_discontinuity = False
     session.holding = True
@@ -837,16 +861,16 @@ def _append_hold(session: StreamSession, hold_uri: HoldUri, now: float) -> None:
 
 
 def _append_hold_for(
-    session: StreamSession, hold_uri: HoldUri, seconds: float, now: float
+    session: StreamSession, hold_uri: HoldUri, ad: UpstreamSegment, now: float
 ) -> None:
-    """Cover `seconds` of removed advertising with one-second holds.
+    """Cover a removed ad segment with one-second holds, in its own container.
 
     The count is rounded, not floored: a 2.002s ad segment is two holds, so the
     output timeline tracks real time instead of falling a little further behind
     with every segment of a long break.
     """
-    for _ in range(max(1, round(seconds / HOLD_SEGMENT_SECONDS))):
-        _append_hold(session, hold_uri, now)
+    for _ in range(max(1, round(ad.duration / HOLD_SEGMENT_SECONDS))):
+        _append_hold(session, hold_uri, now, fmp4=ad.init_map is not None)
 
 
 def _end_hold(session: StreamSession) -> None:

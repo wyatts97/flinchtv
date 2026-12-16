@@ -3,3 +3,4 @@
 
 # The ad-break hold segment is MPEG-TS, not TypeScript. Never eol-normalise it.
 backend/app/assets/hold.ts binary
+backend/app/assets/hold.mp4 binary

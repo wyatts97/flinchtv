@@ -19,7 +19,7 @@ import functools
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import httpx
@@ -30,7 +30,16 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.db import get_db
 from app.logging_conf import get_logger
 from app.security import require_tuner_token
-from app.services import ad_events, adblock, hls, mpegts, recording, resolver, stream_session
+from app.services import (
+    ad_events,
+    adblock,
+    fmp4,
+    hls,
+    mpegts,
+    recording,
+    resolver,
+    stream_session,
+)
 from app.services import channels as channel_service
 from app.services import http as shared_http
 from app.services.http import UPSTREAM_HEADERS
@@ -45,6 +54,8 @@ PLAYLIST_MEDIA_TYPE = "application/vnd.apple.mpegurl"
 # covered yet. Shipped as a file rather than generated, so nothing here needs
 # ffmpeg at runtime; see docs/development.md for how it is regenerated.
 HOLD_SEGMENT_PATH = Path(__file__).resolve().parent.parent / "assets" / "hold.ts"
+# The same second as fragmented MP4, for the channels Twitch delivers that way.
+HOLD_MP4_PATH = HOLD_SEGMENT_PATH.with_suffix(".mp4")
 
 # Hard ceiling on how long a client may be kept waiting for a playlist. ffmpeg -
 # which is what the Jellyfin web client is really driving - abandons a live
@@ -579,9 +590,17 @@ async def proxy_segment(url: str) -> Response:
     )
 
 
+HoldContainer = Literal["ts", "mp4"]
+
+
 @router.api_route("/hls/{login}/hold", methods=["GET", "HEAD"], include_in_schema=False)
-async def hold_segment(login: str, seq: Annotated[int, Query(ge=0)] = 0) -> Response:
-    return serve_hold(login, seq)
+async def hold_segment(
+    login: str,
+    seq: Annotated[int, Query(ge=0)] = 0,
+    container: HoldContainer = "ts",
+    init: bool = False,
+) -> Response:
+    return serve_hold(login, seq, container=container, init=init)
 
 
 # 90kHz ticks per hold, matching the duration the playlist declares for it.
@@ -593,6 +612,13 @@ def _hold_bytes() -> bytes:
     return HOLD_SEGMENT_PATH.read_bytes()
 
 
+@functools.cache
+def _hold_mp4() -> tuple[bytes, bytes, dict[int, int]]:
+    """(initialization section, fragment, clock rate of each track)."""
+    init, fragment = fmp4.split(HOLD_MP4_PATH.read_bytes())
+    return init, fragment, fmp4.timescales(init)
+
+
 # Shifts every PTS, DTS and PCR in a hold by `ticks` (90kHz). What makes a run
 # of hold segments playable: the hold is one file, so served as-is every hold
 # carried the *same* timestamps - and only the first hold of a run opens a
@@ -602,7 +628,9 @@ def _hold_bytes() -> bytes:
 retime_ts = mpegts.shift_timestamps
 
 
-def serve_hold(login: str, seq: int = 0) -> Response:
+def serve_hold(
+    login: str, seq: int = 0, *, container: HoldContainer = "ts", init: bool = False
+) -> Response:
     """Serve the hold segment: one black, silent, decodable second of our own.
 
     Handed out during an ad break that no clean backup has covered yet. There is
@@ -612,13 +640,25 @@ def serve_hold(login: str, seq: int = 0) -> Response:
     the hold one second further along than the previous one, so a run of them
     is a continuous timeline rather than the same second repeated (see
     `retime_ts`).
+
+    `container` is the one the channel itself uses. For MP4, `init` asks for the
+    header the fragments depend on instead of a fragment.
     """
-    if not HOLD_SEGMENT_PATH.is_file():  # pragma: no cover - packaging error
-        log.error("hold segment asset is missing", path=str(HOLD_SEGMENT_PATH))
+    path = HOLD_MP4_PATH if container == "mp4" else HOLD_SEGMENT_PATH
+    if not path.is_file():  # pragma: no cover - packaging error
+        log.error("hold segment asset is missing", path=str(path))
         raise HTTPException(status_code=500, detail="hold segment is unavailable")
 
     # A client pulling holds is alive even if a playlist poll runs late.
     stream_session.touch_any(login)
+    if container == "mp4":
+        header, fragment, scales = _hold_mp4()
+        seconds = seq * stream_session.HOLD_SEGMENT_SECONDS
+        return Response(
+            header if init else fmp4.shift(fragment, seconds, scales),
+            media_type="video/mp4",
+            headers={"Cache-Control": "no-store"},
+        )
     return Response(
         retime_ts(_hold_bytes(), mpegts.wrap(seq * _HOLD_TICKS)),
         media_type="video/mp2t",

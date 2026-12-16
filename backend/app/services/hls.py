@@ -210,6 +210,10 @@ class UpstreamSegment:
     program_date_epoch: float | None = None
     byterange: str | None = None
     discontinuity_before: bool = False
+    # The `#EXT-X-MAP` line in force here: the header this segment needs before it
+    # can be decoded. Only fragmented MP4 has one, and an ad, the channel and each
+    # rendition of it all have their own.
+    init_map: str | None = None
     is_ad: bool = False
     ad_source: str | None = None  # "daterange" | "title" | "session-range"
 
@@ -259,6 +263,7 @@ class OutputSegment:
     program_date_time: str | None = None
     byterange: str | None = None
     discontinuity: bool = False
+    init_map: str | None = None
 
 
 # ---------------------------------------------------------------------- parse
@@ -292,6 +297,7 @@ def parse_media_playlist(
     pending_title = ""
     pending_discontinuity = False
     have_extinf = False
+    init_map: str | None = None
 
     in_ad = False
     ad_remaining = 0.0
@@ -416,7 +422,11 @@ def parse_media_playlist(
                 uri = parse_attributes(attrs_body).get("URI")
                 if uri:
                     line = line.replace(f'URI="{uri}"', f'URI="{urljoin(base_url, uri)}"')
-                out.passthrough_tags.append(line)
+                if upper.startswith("#EXT-X-MAP"):
+                    # Applies from here to the next one, not to the playlist.
+                    init_map = line
+                else:
+                    out.passthrough_tags.append(line)
                 continue
 
             continue
@@ -437,6 +447,7 @@ def parse_media_playlist(
             program_date_epoch=pdt_epoch,
             byterange=pending_byterange,
             discontinuity_before=pending_discontinuity,
+            init_map=init_map,
         )
 
         if strip_ads:
@@ -520,9 +531,13 @@ def render_media_playlist(
         lines.append(f"#EXT-X-DISCONTINUITY-SEQUENCE:{discontinuity_sequence}")
     lines.extend(passthrough_tags)
 
+    init_map: str | None = None
     for seg in segments:
         if seg.discontinuity:
             lines.append("#EXT-X-DISCONTINUITY")
+        if seg.init_map is not None and seg.init_map != init_map:
+            init_map = seg.init_map
+            lines.append(init_map)
         if seg.program_date_time:
             lines.append(f"#EXT-X-PROGRAM-DATE-TIME:{seg.program_date_time}")
         lines.append(f"#EXTINF:{seg.duration:.3f},{seg.title}")
@@ -591,6 +606,7 @@ def rewrite_playlist(
                 program_date_time=seg.program_date_time,
                 byterange=seg.byterange,
                 discontinuity=seg.discontinuity_before or gap,
+                init_map=seg.init_map,
             )
         )
         prev_index = seg.index

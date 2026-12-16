@@ -80,6 +80,23 @@ decodable by anything, starting from any segment, with no reference to what
 played before it. It is marked `binary` in `.gitattributes` so the `.ts`
 extension does not get it treated as TypeScript and eol-normalised.
 
+`hold.mp4` is the same second as fragmented MP4. Twitch delivers some channels
+that way, and a player cannot change container in the middle of a stream, so an
+MPEG-TS hold froze it. The track order (audio, then video) and the 48 kHz stereo
+audio follow Twitch's own segments. The server splits it into the header that
+`#EXT-X-MAP` names and the fragment, and re-stamps the fragment by `seq` (see
+`services/fmp4.py`):
+
+```bash
+ffmpeg -y \
+  -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=48000 \
+  -f lavfi -i color=c=black:s=640x360:r=30:d=1 -map 0:a -map 1:v \
+  -c:v libx264 -profile:v main -g 30 -bf 0 -pix_fmt yuv420p -video_track_timescale 90000 \
+  -c:a aac -b:a 64k -frames:a 47 -frames:v 30 -use_editlist 0 -avoid_negative_ts make_zero \
+  -map_metadata -1 -fflags +bitexact -flags:v +bitexact -flags:a +bitexact \
+  -movflags +empty_moov+default_base_moof+frag_custom -f mp4 backend/app/assets/hold.mp4
+```
+
 ## Running without Docker
 
 Needs Python 3.12+, Node 22+, and `ffmpeg` / `streamlink` / `yt-dlp` on `PATH`.
@@ -109,7 +126,7 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 
 ```bash
 cd backend
-python -m pytest -q                 # 351 tests
+python -m pytest -q                 # 356 tests
 python -m ruff check .
 python -m mypy app                  # advisory
 
@@ -123,6 +140,7 @@ The test suite deliberately concentrates on the fragile, high-value logic:
 |---|---|
 | `test_hls.py` | Twitch ad-segment detection and playlist rewriting |
 | `test_tuner.py` | M3U ↔ XMLTV id consistency, guide window, offline handling |
+| `test_fmp4.py` | channels delivered as fragmented MP4: headers per segment, the MP4 hold |
 | `test_performance.py` | compression, static files, caches and counts answer the same as without them |
 | `test_library.py` | paths, NFO contents, idempotency, pruning, archive/strm modes |
 | `test_twitch.py` | token caching, 401 refresh, pagination, EventSub payloads (respx) |

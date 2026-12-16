@@ -414,6 +414,12 @@ async def test_the_hold_segment_is_served_and_the_encoder_route_is_gone(
     # already in progress by the time this is fetched.
     assert (await client.get(f"/hls/other/hold?seq=99&key={token}")).status_code == 200
 
+    # A channel Twitch delivers as MP4 gets its hold, and the hold's header, so.
+    for part in ("", "&init=1"):
+        mp4 = await client.get(f"/hls/a/hold?seq=1&container=mp4{part}&key={token}")
+        assert mp4.status_code == 200, mp4.text
+        assert mp4.headers["content-type"] == "video/mp4"
+
     # The re-encoder is gone, and so is the route that served its output.
     gone = await client.get(f"/hls/anychannel/nseg/seg1.ts?key={token}")
     assert gone.status_code == 404

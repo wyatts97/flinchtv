@@ -205,6 +205,10 @@ async def segment(
 
 @router.get("/{login}/hold", include_in_schema=False)
 async def hold(
-    login: str, _user: AdminUser, seq: Annotated[int, Query(ge=0)] = 0
+    login: str,
+    _user: AdminUser,
+    seq: Annotated[int, Query(ge=0)] = 0,
+    container: hls_router.HoldContainer = "ts",
+    init: bool = False,
 ) -> Response:
-    return hls_router.serve_hold(login, seq)
+    return hls_router.serve_hold(login, seq, container=container, init=init)
