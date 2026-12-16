@@ -72,6 +72,8 @@ const STALL_SKIP_MAX_GAP_S = 6
 // nudge mid-switch fights it. Give a break longer before intervening.
 const AD_BREAK_GRACE_MS = 4_000
 const MAX_NETWORK_RETRIES = 6
+// The controls go this long after the viewer last did anything with the player,
+// and at once when the mouse leaves it.
 const CONTROLS_HIDE_MS = 3_000
 
 // A break no clean source could cover is served as our own hold segments,
@@ -436,7 +438,9 @@ export const LivePlayer = memo(function LivePlayer({
     }
     const onWaiting = () => setPhase((p) => (p === 'error' ? p : 'buffering'))
     const onPause = () => {
-      setPaused(true)
+      // Not `true`: the stall nudge has resumed by now, and calling that a pause
+      // would flash the controls up.
+      setPaused(video.paused)
       // Whatever paused it - our button, the lock screen, Control Center, a
       // headset, the picture-in-picture window - meant it. Two pauses are not
       // anyone's: the stall nudge, which has already resumed by the time this
@@ -781,9 +785,51 @@ export const LivePlayer = memo(function LivePlayer({
     window.clearTimeout(hideTimer.current)
     hideTimer.current = window.setTimeout(() => setControlsVisible(false), CONTROLS_HIDE_MS)
   }, [])
+  const hideControls = useCallback(() => {
+    window.clearTimeout(hideTimer.current)
+    setControlsVisible(false)
+  }, [])
   useEffect(() => () => window.clearTimeout(hideTimer.current), [])
 
-  const showControls = controlsVisible || paused || phase !== 'playing'
+  // Nothing is playing, so there is nothing for the controls to be in the way
+  // of. Buffering is not on the list: it has a spinner, and a bar that came up
+  // with every hiccup was up for much of a bad connection.
+  const holdControls = paused || phase === 'loading' || phase === 'error'
+  // Start the countdown when playback does. Waiting for the mouse to move over
+  // the player left the controls up for good when it was anywhere else.
+  useEffect(() => {
+    if (!holdControls) pokeControls()
+  }, [holdControls, pokeControls])
+
+  const lastPointer = useRef<{ x: number; y: number } | null>(null)
+  const onPointerMove = (e: React.PointerEvent) => {
+    // A finger moving is the page being scrolled.
+    if (e.pointerType === 'touch') return
+    // Browsers also report a move when the page shifts under a still mouse.
+    const last = lastPointer.current
+    if (last && last.x === e.clientX && last.y === e.clientY) return
+    lastPointer.current = { x: e.clientX, y: e.clientY }
+    pokeControls()
+  }
+  const onPointerLeave = (e: React.PointerEvent) => {
+    // Lifting a finger counts as leaving too.
+    if (e.pointerType === 'touch') return
+    lastPointer.current = null
+    // The quality menu opens outside the player; leave that to the timer.
+    if (document.activeElement instanceof HTMLSelectElement) return
+    hideControls()
+  }
+
+  const showControls = controlsVisible || holdControls
+
+  // A tap brings the controls up or puts them away, as in any phone's player;
+  // there is no hovering to do it with. A click still pauses.
+  const touched = useRef(false)
+  const onVideoClick = () => {
+    if (!touched.current || paused) togglePlay()
+    else if (showControls) hideControls()
+    else pokeControls()
+  }
   const adBreak = status.data?.in_ad_break ?? false
   const pipSupported = typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && document.pictureInPictureEnabled
 
@@ -800,15 +846,18 @@ export const LivePlayer = memo(function LivePlayer({
         theater && 'mx-auto max-h-[calc(100vh-2rem)] w-auto max-w-full rounded-none',
         !showControls && 'cursor-none',
       )}
-      onMouseMove={pokeControls}
-      onTouchStart={pokeControls}
+      onPointerMove={onPointerMove}
+      onPointerLeave={onPointerLeave}
     >
       <video
         ref={videoRef}
         className="size-full bg-black object-contain"
         playsInline
         poster={poster}
-        onClick={togglePlay}
+        onPointerDown={(e) => {
+          touched.current = e.pointerType === 'touch'
+        }}
+        onClick={onVideoClick}
         onDoubleClick={toggleFullscreen}
       />
 
@@ -884,6 +933,11 @@ export const LivePlayer = memo(function LivePlayer({
           'glass:inset-x-3 glass:bottom-3 glass:rounded-full glass:border glass:border-white/14 glass:bg-black/40 glass:bg-none glass:px-1.5 glass:py-1 glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_12px_32px_rgb(0_0_0/0.35)] glass:backdrop-blur-xl glass:backdrop-saturate-150',
           showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
+        // Any use of a control, by touch or keyboard as much as by mouse.
+        onPointerDown={pokeControls}
+        onFocus={pokeControls}
+        onKeyDown={pokeControls}
+        onInput={pokeControls}
       >
         <div className="flex items-center gap-1.5 text-white sm:gap-2">
           <IconButton label={paused ? 'Play (k)' : 'Pause (k)'} onClick={togglePlay}>

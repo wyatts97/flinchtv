@@ -207,6 +207,9 @@ same stream on a different `playerType`, and since late 2026 those nearly always
 carry the same ads — so on these channels a break is mostly the hold:
 
 - channels that do not store past broadcasts;
+- channels whose recording Twitch is not offering *yet*: one took half an hour
+  to appear after the channel went live. FlinchTV keeps asking, more often
+  during a break, and covers breaks from then on;
 - channels whose past broadcasts are for subscribers only — a **user OAuth
   token** (Settings → Twitch) of a subscribed account opens those;
 - channels whose recording is fragmented MP4, which FlinchTV cannot cut yet.
@@ -326,8 +329,10 @@ container.
   Twitch's CDN. If that's blocked on your network, turn on *Settings → Built-in player → Stream
   video through FlinchTV*.
 - A green *Ad break blocked — finding a clean source* badge that stays up for the whole break
-  means no clean copy was found for this channel, and you are watching black filler. Check the logs
-  for `no recording to cover breaks with`, which says why.
+  means no clean copy was found for this channel, and you are watching black filler. Each such
+  break logs `nothing clean to cover the ad break; holding` once, and its `recording=` says why the
+  channel's recording was not used. `recording=ready` means there is one, but it had nothing new to
+  show in time.
 
 ## Chat does not load next to the player
 

@@ -166,6 +166,12 @@ SCOUT_OPENING_SECONDS = 90.0
 # a token request and nothing more.
 SCOUT_GIVE_UP_AFTER = 3
 
+# How long an unexpected failure to look up a recording waits before another
+# try - and, while a break has nothing to cover it, how long any does whose
+# `retry_after` says the recording may yet appear.
+RECORDING_RETRY_SECONDS = 15.0
+RECORDING_MAY_APPEAR_SECONDS = 60.0
+
 # Newest segments that must all be live content for a token to be usable. One
 # is not enough: a pod is appended at the live edge a segment at a time, and a
 # token whose last segment is content but whose next one is an ad is exactly
@@ -281,11 +287,37 @@ class BackupState:
     # a failure (`time.monotonic`). See services.recording.
     recording: recording.Recording | None = None
     recording_retry_at: float = 0.0
+    # The same, for while a break has nothing to cover it.
+    recording_urgent_retry_at: float = 0.0
     recording_error: str | None = None
 
     @property
     def has_recording(self) -> bool:
         return self.recording is not None and self.recording.ready
+
+    @property
+    def recording_status(self) -> str:
+        """Why a break is, or is not, being covered from the recording."""
+        if self.recording is None:
+            return self.recording_error or "not looked up"
+        if self.recording.ready:
+            return "ready"
+        if self.recording.failures >= recording.MAX_FAILURES:
+            return "found, but it stopped answering"
+        return self.recording_error or "found, but not placed on the live timeline yet"
+
+    def back_off_recording(self, seconds: float) -> None:
+        """Leave the recording alone for this long, or less if a break needs it.
+
+        Twitch can take half an hour to offer a broadcast's recording, and then
+        does so at any moment - the middle of a break included. One that is not
+        coming (subscribers only, fragmented MP4) is not asked about sooner.
+        """
+        now = time.monotonic()
+        self.recording_retry_at = now + seconds
+        if seconds <= RECORDING_MAY_APPEAR_SECONDS:
+            seconds = min(seconds, RECORDING_RETRY_SECONDS)
+        self.recording_urgent_retry_at = now + seconds
 
     def available_types(self, exclude: str | None, now: float) -> list[str]:
         """Player types worth minting, best first, minus the native one."""
@@ -566,10 +598,6 @@ def _wants_new_scout(state: BackupState, now: float, active_url: str | None) -> 
     return not reserve
 
 
-# How long an unexpected failure to look up a recording waits before another try.
-RECORDING_RETRY_SECONDS = 15.0
-
-
 async def _refresh_recording(
     state: BackupState,
     *,
@@ -590,12 +618,17 @@ async def _refresh_recording(
         # Ended, or a new broadcast has its own.
         log.info("recording stopped answering; looking it up again", login=login)
         state.recording = found = None
-        state.recording_retry_at = time.monotonic() + RECORDING_RETRY_SECONDS
+        state.recording_error = "the recording stopped answering"
+        state.back_off_recording(RECORDING_RETRY_SECONDS)
     if found is None:
-        if time.monotonic() < state.recording_retry_at:
+        # Scouts are wanted exactly while a break is not properly covered.
+        urgent = state.scout_wanted
+        if time.monotonic() < (
+            state.recording_urgent_retry_at if urgent else state.recording_retry_at
+        ):
             return
         # Set first, so a lookup that dies any other way still backs off.
-        state.recording_retry_at = time.monotonic() + RECORDING_RETRY_SECONDS
+        state.back_off_recording(RECORDING_RETRY_SECONDS)
         try:
             found = await recording.locate(
                 login, quality=quality, match=match, user_token=user_token
@@ -604,7 +637,7 @@ async def _refresh_recording(
             if str(exc) != state.recording_error:
                 log.info("no recording to cover breaks with", login=login, reason=str(exc)[:160])
             state.recording_error = str(exc)
-            state.recording_retry_at = time.monotonic() + exc.retry_after
+            state.back_off_recording(exc.retry_after)
             return
         state.recording = found
         state.recording_error = None
@@ -614,6 +647,30 @@ async def _refresh_recording(
         status, playlist = await fetch(native_url)
         if status == 200 and playlist:
             found.zero_epoch = recording.broadcast_zero(playlist, native_url)
+
+
+async def _keep_recording(state: BackupState, *, login: str, **kwargs) -> None:
+    """`_refresh_recording`, with a failure nobody planned for put on record.
+
+    The pool refresh runs everything at once and drops what any part of it
+    raises, so one bad token cannot cost the others. For the recording that could
+    hide the reason every break on a channel was held.
+    """
+    try:
+        await _refresh_recording(state, login=login, **kwargs)
+    except asyncio.CancelledError:
+        # The refresh ran out of time, which it logs itself.
+        if state.recording is None:
+            state.recording_error = "the lookup timed out"
+        raise
+    except Exception as exc:  # noqa: BLE001 - a failed lookup is just no recording
+        reason = f"the lookup failed: {type(exc).__name__}: {str(exc)[:160]}"
+        if reason != state.recording_error:
+            log.warning("recording lookup failed", login=login, reason=reason)
+        state.recording_error = reason
+    else:
+        if state.has_recording:
+            state.recording_error = None
 
 
 async def find_backup(**kwargs) -> BackupCandidate | None:
@@ -691,7 +748,7 @@ async def find_backups(
                 *(_check_scout(state, scout, fetch) for scout in list(state.scouts)),
                 *(
                     [
-                        _refresh_recording(
+                        _keep_recording(
                             state,
                             login=login,
                             quality=quality,

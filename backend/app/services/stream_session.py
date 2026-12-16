@@ -332,6 +332,8 @@ class StreamSession:
     backup: BackupState = field(default_factory=BackupState)
     backup_task: asyncio.Task | None = field(default=None, repr=False)
     in_break: bool = False
+    # This break has been reported as having nothing to cover it.
+    hold_reported: bool = False
     serving_backup: bool = False
     clean_native_polls: int = 0
     # Started from a warm pool kept from this channel's previous session.
@@ -1263,6 +1265,24 @@ def _drop_backup(
     session.backup_served_polls = 0
 
 
+def _report_hold(session: StreamSession) -> None:
+    """Say why a break is on our filler, once per break.
+
+    The lookup logs its own failure only when the reason changes, which can be
+    hours before the break someone is asking about.
+    """
+    if not session.in_break or not session.holding or session.hold_reported:
+        return
+    session.hold_reported = True
+    log.info(
+        "nothing clean to cover the ad break; holding",
+        login=session.login,
+        recording=session.backup.recording_status,
+        tokens_in_ads=sum(t.in_ads for t in session.backup.warm.values()),
+        tokens=len(session.backup.warm),
+    )
+
+
 def _end_break(session: StreamSession) -> None:
     """Native has stayed clean: the break is over."""
     if session.serving_backup:
@@ -1275,6 +1295,7 @@ def _end_break(session: StreamSession) -> None:
         )
         session.pending_discontinuity = True
     session.in_break = False
+    session.hold_reported = False
     session.serving_backup = False
     session.clean_native_polls = 0
     session.backup.clear()
@@ -1660,6 +1681,7 @@ async def get_playlist(
                 hold_grace=hold_grace if backup is not None else 0.0,
             )
             held = True
+            _report_hold(session)
 
         if not served_backup and not held:
             _end_hold(session)

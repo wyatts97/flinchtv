@@ -13,6 +13,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from structlog.testing import capture_logs
 
 from app.services import stream_session
 
@@ -1588,3 +1589,24 @@ async def test_a_break_waits_longer_when_a_recording_is_on_its_way(recorded):
     else:
         assert holds[5] > 0
     assert_playlist_continuity([r.text for r in renders])
+
+
+@pytest.mark.parametrize("covered", [True, False])
+async def test_a_held_break_says_once_why_the_recording_did_not_cover_it(covered):
+    """A log that starts mid-broadcast must still explain the break in it."""
+    native = one_segment_per_poll(10)
+    world = BackupWorld(native)
+    world.mirror(BACKUP_URL)
+
+    async def find_backup(state, quality, full_quality_only=False, native_url=None):
+        state.recording_error = "the recording is for subscribers only"
+        return [candidate(player_type="embed")] if covered else []
+
+    with capture_logs() as logs:
+        _, _, holds = await run_polls(world, len(native), find_backup=find_backup)
+    held = [e for e in logs if e["event"] == "nothing clean to cover the ad break; holding"]
+    if covered:
+        assert held == []
+    else:
+        assert holds[-1] > 1
+        assert [e["recording"] for e in held] == ["the recording is for subscribers only"]

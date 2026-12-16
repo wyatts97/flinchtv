@@ -18,6 +18,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from structlog.testing import capture_logs
 
 from app.services import adblock, mpegts, recording, splice, twitch_playback
 
@@ -474,3 +475,89 @@ async def test_a_recording_given_up_on_is_looked_up_again(monkeypatch):
     state.recording_retry_at = time.monotonic() - 1
     await look()
     assert state.has_recording and len(lookups) == 2
+
+
+# --------------------------------------------------------------- saying why not
+async def keep(state: adblock.BackupState, **kwargs) -> None:
+    await adblock._keep_recording(
+        state, login="chan", quality="best", match=None, user_token=None,
+        **{"native_url": None, "fetch": None, **kwargs},
+    )
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "in_break", "asked_again"),
+    [(60.0, False, False), (60.0, True, True), (600.0, True, False)],
+)
+async def test_an_uncovered_break_asks_again_sooner(
+    monkeypatch, retry_after, in_break, asked_again
+):
+    """Twitch offered one channel's recording half an hour in, mid-break."""
+    lookups = []
+
+    async def locate(login, **_):
+        lookups.append(login)
+        raise recording.RecordingUnavailable("the broadcast is not being recorded", retry_after)
+
+    monkeypatch.setattr(recording, "locate", locate)
+    state = adblock.BackupState(scout_wanted=in_break)
+    await keep(state)
+    await keep(state)
+    assert len(lookups) == 1, "not on every poll, break or no break"
+    # As if RECORDING_RETRY_SECONDS had passed.
+    state.recording_retry_at -= adblock.RECORDING_RETRY_SECONDS
+    state.recording_urgent_retry_at -= adblock.RECORDING_RETRY_SECONDS
+    await keep(state)
+    assert len(lookups) == (2 if asked_again else 1)
+
+
+async def test_an_unplanned_lookup_failure_is_logged_not_swallowed(monkeypatch):
+    async def locate(login, **_):
+        raise KeyError("archiveVideo")
+
+    monkeypatch.setattr(recording, "locate", locate)
+    state = adblock.BackupState()
+    with capture_logs() as logs:
+        await keep(state)
+        state.recording_retry_at = 0.0
+        await keep(state)
+    failed = [entry for entry in logs if entry["event"] == "recording lookup failed"]
+    assert len(failed) == 1, "the same failure twice is one line"
+    assert failed[0]["login"] == "chan" and "KeyError" in failed[0]["reason"]
+    assert "KeyError" in state.recording_status
+
+
+async def test_a_lookup_cut_short_says_so(monkeypatch):
+    async def locate(login, **_):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(recording, "locate", locate)
+    state = adblock.BackupState()
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(keep(state), 0.01)
+    assert state.recording_status == "the lookup timed out"
+
+
+async def test_the_status_follows_the_recording(monkeypatch):
+    async def locate(login, **_):
+        return rec
+
+    async def fetch(url):
+        raise RuntimeError("boom")
+
+    rec = found(exact=True)
+    rec.needs_anchor, rec.zero_epoch = True, None
+    monkeypatch.setattr(recording, "locate", locate)
+    state = adblock.BackupState()
+    assert state.recording_status == "not looked up"
+    await keep(state)
+    assert "not placed" in state.recording_status
+    await keep(state, native_url="https://live/", fetch=fetch)
+    assert "boom" in state.recording_status
+    rec.zero_epoch = 1.0
+    await keep(state)
+    assert state.recording_status == "ready" and state.recording_error is None
+    rec.failures = recording.MAX_FAILURES
+    assert "stopped answering" in state.recording_status
+    await keep(state)
+    assert state.recording is None and "stopped answering" in state.recording_status
