@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
@@ -6,16 +6,20 @@ import { useEventStream } from '@/lib/useEvents'
 import { Layout } from '@/components/Layout'
 import { UiStateProvider } from '@/lib/uiState'
 import { Spinner } from '@/components/ui'
-import Dashboard from '@/pages/Dashboard'
-import Channels from '@/pages/Channels'
-import Vods from '@/pages/Vods'
-import Jobs from '@/pages/Jobs'
-import Settings from '@/pages/Settings'
+import {
+  Channels,
+  Dashboard,
+  Jobs,
+  Login,
+  preloadCurrentPage,
+  preloadOtherPages,
+  Settings,
+  Setup,
+  Vods,
+  Watch,
+} from '@/lib/pages'
 
-// Split out: hls.js is most of its weight, and only the player needs it.
-const Watch = lazy(() => import('@/pages/Watch'))
-import Setup from '@/pages/Setup'
-import Login from '@/pages/Login'
+preloadCurrentPage()
 
 export default function App() {
   const location = useLocation()
@@ -29,13 +33,9 @@ export default function App() {
   const authenticated = session.data?.authenticated ?? false
   const { connected } = useEventStream(authenticated)
 
-  if (session.isLoading) {
-    return (
-      <div className="grid min-h-screen place-items-center">
-        <Spinner className="size-6" />
-      </div>
-    )
-  }
+  useEffect(() => (authenticated ? preloadOtherPages() : undefined), [authenticated])
+
+  if (session.isLoading) return <FullPageSpinner />
 
   const setupComplete = session.data?.setup_complete ?? false
 
@@ -47,40 +47,50 @@ export default function App() {
   }
 
   if (location.pathname === '/setup') {
-    return <Setup />
+    return (
+      <Suspense fallback={<FullPageSpinner />}>
+        <Setup />
+      </Suspense>
+    )
   }
   if (location.pathname === '/login') {
-    return <Login />
+    return (
+      <Suspense fallback={<FullPageSpinner />}>
+        <Login />
+      </Suspense>
+    )
   }
 
   return (
     <UiStateProvider>
       <Layout connected={connected} username={session.data?.username ?? null}>
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/watch" element={<WatchRoute />} />
-          <Route path="/watch/:login" element={<WatchRoute />} />
-          <Route path="/channels" element={<Channels />} />
-          <Route path="/vods" element={<Vods />} />
-          <Route path="/jobs" element={<Jobs />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <Suspense
+          fallback={
+            <div className="grid place-items-center py-24">
+              <Spinner className="size-6" />
+            </div>
+          }
+        >
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/watch" element={<Watch />} />
+            <Route path="/watch/:login" element={<Watch />} />
+            <Route path="/channels" element={<Channels />} />
+            <Route path="/vods" element={<Vods />} />
+            <Route path="/jobs" element={<Jobs />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
       </Layout>
     </UiStateProvider>
   )
 }
 
-function WatchRoute() {
+function FullPageSpinner() {
   return (
-    <Suspense
-      fallback={
-        <div className="grid place-items-center py-24">
-          <Spinner className="size-6" />
-        </div>
-      }
-    >
-      <Watch />
-    </Suspense>
+    <div className="grid min-h-screen place-items-center">
+      <Spinner className="size-6" />
+    </div>
   )
 }

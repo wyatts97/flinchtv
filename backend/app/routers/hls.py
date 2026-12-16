@@ -345,6 +345,8 @@ async def master_playlist(
 ) -> Response:
     settings = await get_settings(session)
     quality = await _channel_quality(session, settings, login)
+    # Nothing past here needs the database, and Twitch may take seconds.
+    await session.close()
     resolve = _make_resolver(login, quality, settings)
 
     if not settings.row.proxy_enabled:
@@ -494,6 +496,7 @@ async def media_playlist(
 ) -> Response:
     settings = await get_settings(session)
     quality = await _channel_quality(session, settings, login)
+    await session.close()
 
     if u:
         # A pinned variant of a real master playlist. It gets its own session so
@@ -630,6 +633,7 @@ async def vod_stream(
 ) -> Response:
     """Target of the .strm files we write, so Twitch links never go stale."""
     settings = await get_settings(session)
+    await session.close()
     try:
         upstream = await resolver.resolve_vod(
             video_id,

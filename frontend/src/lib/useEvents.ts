@@ -2,6 +2,27 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { AppEvent } from './types'
 
+// Which cached answers each event makes out of date.
+const STALE: Partial<Record<string, readonly string[]>> = {
+  // The watch page starts playback by itself when its channel goes live.
+  'channel.live': ['channels', 'dashboard', 'watch'],
+  'channel.offline': ['channels', 'dashboard', 'watch'],
+  'channel.updated': ['channels', 'dashboard', 'watch'],
+  'channels.changed': ['channels', 'dashboard', 'watch'],
+  'vods.synced': ['vods', 'dashboard'],
+  'vod.progress': ['vods', 'dashboard'],
+  'library.published': ['channels'],
+  'job.started': ['jobs', 'dashboard'],
+  'job.finished': ['jobs', 'dashboard'],
+  'job.failed': ['jobs', 'dashboard'],
+  log: ['dashboard'],
+}
+
+// A sync reports dozens of things at once. The first is acted on immediately;
+// what follows within this long is refetched together, instead of each event
+// cancelling the request the one before it started.
+const COALESCE_MS = 500
+
 /**
  * Subscribes to the backend SSE feed and invalidates the relevant React Query
  * caches so the UI reflects worker activity without polling.
@@ -9,7 +30,6 @@ import type { AppEvent } from './types'
 export function useEventStream(enabled: boolean) {
   const queryClient = useQueryClient()
   const [connected, setConnected] = useState(false)
-  const [lastEvent, setLastEvent] = useState<AppEvent | null>(null)
   const retry = useRef<number>(0)
 
   useEffect(() => {
@@ -18,6 +38,17 @@ export function useEventStream(enabled: boolean) {
     let source: EventSource | null = null
     let timer: number | undefined
     let closed = false
+
+    const pending = new Set<string>()
+    let flushTimer: number | undefined
+    const flush = () => {
+      flushTimer = undefined
+      if (pending.size === 0) return
+      const keys = [...pending]
+      pending.clear()
+      flushTimer = window.setTimeout(flush, COALESCE_MS)
+      for (const key of keys) void queryClient.invalidateQueries({ queryKey: [key] })
+    }
 
     const connect = () => {
       if (closed) return
@@ -35,39 +66,8 @@ export function useEventStream(enabled: boolean) {
         } catch {
           return
         }
-        if (event.type === 'ping') return
-        setLastEvent(event)
-
-        switch (event.type) {
-          case 'channel.live':
-          case 'channel.offline':
-          case 'channel.updated':
-          case 'channels.changed':
-            queryClient.invalidateQueries({ queryKey: ['channels'] })
-            queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-            // The watch page starts playback by itself when its channel goes live.
-            queryClient.invalidateQueries({ queryKey: ['watch'] })
-            break
-          case 'vods.synced':
-          case 'vod.progress':
-            queryClient.invalidateQueries({ queryKey: ['vods'] })
-            queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-            break
-          case 'library.published':
-            queryClient.invalidateQueries({ queryKey: ['channels'] })
-            break
-          case 'job.started':
-          case 'job.finished':
-          case 'job.failed':
-            queryClient.invalidateQueries({ queryKey: ['jobs'] })
-            queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-            break
-          case 'log':
-            queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-            break
-          default:
-            break
-        }
+        for (const key of STALE[event.type] ?? []) pending.add(key)
+        if (flushTimer === undefined) flush()
       }
 
       source.onerror = () => {
@@ -84,11 +84,12 @@ export function useEventStream(enabled: boolean) {
 
     return () => {
       closed = true
-      if (timer) window.clearTimeout(timer)
+      window.clearTimeout(timer)
+      window.clearTimeout(flushTimer)
       source?.close()
       setConnected(false)
     }
   }, [enabled, queryClient])
 
-  return { connected, lastEvent }
+  return { connected }
 }

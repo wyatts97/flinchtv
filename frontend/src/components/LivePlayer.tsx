@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import Hls, { type ErrorData } from 'hls.js'
+// The light build: no alternate audio, subtitles or DRM, none of which a live
+// channel has, and a third less to download.
+import Hls, { type ErrorData } from 'hls.js/light'
+import hlsWorkerUrl from 'hls.js/dist/hls.worker.js?url'
 import {
   Loader2,
   Maximize,
@@ -148,7 +151,7 @@ function bufferedPastHole(video: HTMLVideoElement): number | null {
   return null
 }
 
-export function LivePlayer({
+export const LivePlayer = memo(function LivePlayer({
   login,
   title,
   poster,
@@ -186,7 +189,6 @@ export function LivePlayer({
   const [volume, setVolume] = useState<number>(() => readPref(PREF.volume, 1))
   const [needsUnmute, setNeedsUnmute] = useState(false)
   const [height, setHeight] = useState<number | null>(null)
-  const [latency, setLatency] = useState<number | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   // Renditions hls.js found, plus which one is playing (-1 is auto).
@@ -276,6 +278,9 @@ export function LivePlayer({
     if (Hls.isSupported()) {
       const hls = new Hls({
         enableWorker: true,
+        // Without a path the module build has no worker to start, and quietly
+        // takes every segment apart on the page's own thread.
+        workerPath: hlsWorkerUrl,
         lowLatencyMode: false,
         liveSyncDuration: LIVE_SYNC_SECONDS,
         liveMaxLatencyDuration: LIVE_MAX_LATENCY_SECONDS,
@@ -547,7 +552,6 @@ export function LivePlayer({
       const video = videoRef.current
       if (!video) return
       const hls = hlsRef.current
-      if (hls?.latency !== undefined && Number.isFinite(hls.latency)) setLatency(hls.latency)
 
       // A paused, hidden or not-yet-started player is not stalled.
       if (userPaused.current || document.hidden || video.readyState === 0) {
@@ -780,7 +784,6 @@ export function LivePlayer({
   useEffect(() => () => window.clearTimeout(hideTimer.current), [])
 
   const showControls = controlsVisible || paused || phase !== 'playing'
-  const behindLive = latency !== null && latency > LIVE_SYNC_SECONDS + 10
   const adBreak = status.data?.in_ad_break ?? false
   const pipSupported = typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && document.pictureInPictureEnabled
 
@@ -899,23 +902,7 @@ export function LivePlayer({
             aria-label="Volume"
             className="hidden w-20 accent-twitch-500 sm:block"
           />
-          <button
-            type="button"
-            onClick={jumpToLive}
-            title="Jump to live (l)"
-            className={cn(
-              'ml-1 inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide',
-              behindLive ? 'text-ink-300 hover:text-white' : 'text-white',
-            )}
-          >
-            <span className={cn('size-2 rounded-full', behindLive ? 'bg-ink-400' : 'bg-rose-500')} />
-            Live
-          </button>
-          {latency !== null && (
-            <span className="hidden text-xs tabular-nums text-ink-300 sm:inline" title="Delay behind the broadcast">
-              {latency.toFixed(1)}s
-            </span>
-          )}
+          <LiveIndicator hlsRef={hlsRef} onJump={jumpToLive} />
 
           <div className="flex-1" />
 
@@ -966,6 +953,45 @@ export function LivePlayer({
         </div>
       </div>
     </div>
+  )
+})
+
+/**
+ * The live button and the delay beside it. The delay changes twice a second,
+ * so it is kept here rather than redrawing the whole player each time.
+ */
+function LiveIndicator({ hlsRef, onJump }: { hlsRef: RefObject<Hls | null>; onJump: () => void }) {
+  // As shown: tenths of a second, so an unchanged reading redraws nothing.
+  const [latency, setLatency] = useState<number | null>(null)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const value = hlsRef.current?.latency
+      if (value !== undefined && Number.isFinite(value)) setLatency(Math.round(value * 10) / 10)
+    }, STALL_SAMPLE_MS)
+    return () => window.clearInterval(timer)
+  }, [hlsRef])
+  const behindLive = latency !== null && latency > LIVE_SYNC_SECONDS + 10
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onJump}
+        title="Jump to live (l)"
+        className={cn(
+          'ml-1 inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide',
+          behindLive ? 'text-ink-300 hover:text-white' : 'text-white',
+        )}
+      >
+        <span className={cn('size-2 rounded-full', behindLive ? 'bg-ink-400' : 'bg-rose-500')} />
+        Live
+      </button>
+      {latency !== null && (
+        <span className="hidden text-xs tabular-nums text-ink-300 sm:inline" title="Delay behind the broadcast">
+          {latency.toFixed(1)}s
+        </span>
+      )}
+    </>
   )
 }
 

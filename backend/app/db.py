@@ -29,6 +29,10 @@ def _apply_sqlite_pragmas(engine: AsyncEngine) -> None:
         cursor.execute("PRAGMA synchronous=NORMAL")
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA busy_timeout=10000")
+        # 16 MB of pages per connection (the default is 2), and sorting in
+        # memory rather than in a temporary file.
+        cursor.execute("PRAGMA cache_size=-16384")
+        cursor.execute("PRAGMA temp_store=MEMORY")
         cursor.close()
 
 
@@ -37,7 +41,9 @@ def get_engine() -> AsyncEngine:
     if _engine is None:
         cfg = get_config()
         cfg.ensure_dirs()
-        _engine = create_async_engine(cfg.db_url, echo=False, future=True, pool_pre_ping=True)
+        # No pre-ping: it asks whether a server hung up since last time, and a
+        # local file cannot. It cost every request an extra query.
+        _engine = create_async_engine(cfg.db_url, echo=False, future=True)
         _apply_sqlite_pragmas(_engine)
         _session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
     return _engine

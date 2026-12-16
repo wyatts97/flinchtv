@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Bell, BellOff, ExternalLink, MessageSquare, MessageSquareOff, Radio, Tv, Users } from 'lucide-react'
 import { api } from '@/lib/api'
+import { previewImage } from '@/lib/images'
 import type { Channel } from '@/lib/types'
 import { LivePlayer } from '@/components/LivePlayer'
 import {
@@ -115,10 +116,14 @@ function LiveTile({ channel }: { channel: Channel }) {
     >
       <div className="relative">
         <img
-          src={`/api/channels/${channel.id}/thumbnail`}
+          {...previewImage(
+            `/api/channels/${channel.id}/thumbnail`,
+            '(min-width: 1280px) 33vw, (min-width: 640px) 50vw, 100vw',
+          )}
           alt=""
           className="aspect-video w-full bg-ink-800 object-cover"
           loading="lazy"
+          decoding="async"
         />
         <PlayOverlay />
       </div>
@@ -172,16 +177,14 @@ function WatchChannel({ login }: { login: string }) {
   })
   const channels = useQuery({ queryKey: ['channels'], queryFn: api.channels, refetchInterval: 60_000 })
 
-  const toggleChat = () => {
+  // Stable while chat stays as it is, so the player is not redrawn with the page.
+  const toggleChat = useCallback(() => {
     const next = chat === 'on' ? 'off' : 'on'
     setChat(next)
     writePref(PREF.chat, next)
-  }
-  const commitChatWidth = useCallback((width: number) => {
-    const clamped = clampChatWidth(width)
-    setChatWidthPref(clamped)
-    writePref(PREF.chatWidth, clamped)
-  }, [])
+  }, [chat])
+  const dragChatWidth = useCallback((width: number) => setChatWidthPref(clampChatWidth(width)), [])
+  const commitChatWidth = useCallback((width: number) => writePref(PREF.chatWidth, clampChatWidth(width)), [])
   // Relative, and applied to the latest width rather than the one this handler
   // closed over: a held arrow key fires faster than React re-renders, and every
   // press after the first would otherwise recompute from the same stale value.
@@ -342,7 +345,8 @@ function WatchChannel({ login }: { login: string }) {
           <div className={cn('relative', compact ? 'sticky top-2 self-start' : 'lg:sticky lg:top-6 lg:self-start')}>
             <ChatResizer
               width={chatWidth}
-              onChange={commitChatWidth}
+              onChange={dragChatWidth}
+              onCommit={commitChatWidth}
               onNudge={nudgeChatWidth}
               beside={compact}
             />
@@ -375,10 +379,11 @@ function WatchChannel({ login }: { login: string }) {
               >
                 <div className="relative">
                   <img
-                    src={`/api/channels/${c.id}/thumbnail`}
+                    {...previewImage(`/api/channels/${c.id}/thumbnail`, '224px')}
                     alt=""
                     className="aspect-video w-full bg-ink-800 object-cover"
                     loading="lazy"
+                    decoding="async"
                   />
                   <PlayOverlay />
                 </div>
@@ -437,24 +442,32 @@ function clampChatWidth(width: number): number {
 function ChatResizer({
   width,
   onChange,
+  onCommit,
   onNudge,
   beside,
 }: {
   width: number
+  /** While dragging. */
   onChange: (width: number) => void
+  /** Once, where the drag ended: the width to remember. */
+  onCommit: (width: number) => void
   onNudge: (delta: number) => void
   beside: boolean
 }) {
   const dragging = useRef(false)
+  const draggedTo = useRef<number | null>(null)
 
   useEffect(() => {
     const onMove = (event: PointerEvent) => {
       if (!dragging.current) return
       // The panel is anchored to the right edge, so its width is whatever is
       // left between the pointer and that edge.
-      onChange(window.innerWidth - event.clientX)
+      draggedTo.current = window.innerWidth - event.clientX
+      onChange(draggedTo.current)
     }
     const onUp = () => {
+      if (draggedTo.current !== null) onCommit(draggedTo.current)
+      draggedTo.current = null
       dragging.current = false
       document.body.style.userSelect = ''
     }
@@ -464,7 +477,7 @@ function ChatResizer({
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
     }
-  }, [onChange])
+  }, [onChange, onCommit])
 
   return (
     <div

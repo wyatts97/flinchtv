@@ -17,11 +17,15 @@ Two rules matter here:
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import html
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
+from starlette.requests import Request
+from starlette.responses import Response
 
 from app.logging_conf import get_logger
 from app.services import http as shared_http
@@ -45,12 +49,25 @@ class CachedImage:
     fetched_at: float
     url: str
     status: int = 200
+    etag: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.etag = f'"{hashlib.sha1(self.content, usedforsecurity=False).hexdigest()}"'
+
+    def response(self, request: Request, *, max_age: int) -> Response:
+        """The image, or "you already have it" to a browser that does."""
+        headers = {"Cache-Control": f"max-age={max_age}", "ETag": self.etag}
+        if self.etag in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers=headers)
+        return Response(self.content, media_type=self.content_type, headers=headers)
 
 
 _cache: dict[str, CachedImage] = {}
 # Last failure per cache key, surfaced by diagnostics so blank artwork is
 # explainable without turning on debug logging.
 _failures: dict[str, tuple[float, str, int]] = {}
+# Fetches under way, by url, so that everyone asking for one image shares one.
+_fetching: dict[str, asyncio.Task[tuple[bytes, str] | None]] = {}
 
 
 def _evict_if_needed() -> None:
@@ -80,6 +97,16 @@ async def _fetch(url: str) -> tuple[bytes, str] | None:
     return response.content, response.headers.get("content-type", "image/jpeg")
 
 
+async def _fetch_once(url: str) -> tuple[bytes, str] | None:
+    """`_fetch`, joined to one already running for the same url."""
+    task = _fetching.get(url)
+    if task is None:
+        task = _fetching[url] = asyncio.create_task(_fetch(url))
+        task.add_done_callback(lambda _task: _fetching.pop(url, None))
+    # Shielded: a browser that gives up on an image must not cancel it for the rest.
+    return await asyncio.shield(task)
+
+
 async def get_image(key: str, url: str | None, *, ttl: float) -> CachedImage | None:
     """Return a cached or freshly fetched image, or None if unavailable."""
     if not url:
@@ -90,7 +117,7 @@ async def get_image(key: str, url: str | None, *, ttl: float) -> CachedImage | N
     if entry is not None and entry.url == url and now - entry.fetched_at < ttl:
         return entry
 
-    fetched = await _fetch(url)
+    fetched = await _fetch_once(url)
     if fetched is None:
         # Serve stale rather than nothing: a preview that is a minute old is far
         # better than a card with a hole in it.
@@ -145,3 +172,4 @@ def failure_report() -> dict[str, dict]:
 def reset() -> None:
     _cache.clear()
     _failures.clear()
+    _fetching.clear()

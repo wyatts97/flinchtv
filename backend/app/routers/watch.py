@@ -131,6 +131,9 @@ async def live_playlist(
     settings = await get_settings(session)
     policy = web_policy(settings, mode)
     quality = await hls_router._channel_quality(session, settings, login, policy)
+    # A render can wait seconds on Twitch, and every viewer asks every two:
+    # nothing past here needs the database, so its connection goes back now.
+    await session.close()
     return await hls_router._session_playlist(
         login=login,
         quality=quality,

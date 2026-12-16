@@ -26,13 +26,17 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    headers:
-      init?.body !== undefined ? { 'Content-Type': 'application/json', ...init?.headers } : init?.headers,
-    ...init,
-  })
+  return parse<T>(
+    await fetch(path, {
+      credentials: 'same-origin',
+      headers:
+        init?.body !== undefined ? { 'Content-Type': 'application/json', ...init?.headers } : init?.headers,
+      ...init,
+    }),
+  )
+}
 
+async function parse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`
     try {
@@ -53,8 +57,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T,>(path: string, body?: unknown) =>
   request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
 
+declare global {
+  interface Window {
+    /** The session request index.html sends before the app has loaded. */
+    flinchtvSession?: Promise<Response>
+  }
+}
+
+/** The answer index.html already asked for, the first time; a new one after. */
+async function session(): Promise<SessionState> {
+  const early = window.flinchtvSession
+  window.flinchtvSession = undefined
+  const response = await early?.catch(() => undefined)
+  return response ? parse<SessionState>(response) : request<SessionState>('/api/session')
+}
+
 export const api = {
-  session: () => request<SessionState>('/api/session'),
+  session,
   login: (username: string, password: string) =>
     post<{ ok: boolean; username: string }>('/api/login', { username, password }),
   logout: () => post<{ ok: boolean }>('/api/logout'),

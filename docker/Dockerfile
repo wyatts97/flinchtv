@@ -39,6 +39,9 @@ COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/ ./
+# Compiled here, once: with PYTHONDONTWRITEBYTECODE the app would otherwise be
+# compiled again at every container start.
+RUN python -m compileall -q app
 COPY --from=frontend /build/dist ./app/static
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh

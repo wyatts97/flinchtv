@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
+from sqlalchemy import delete
 from sqlmodel import select
 
 from app.config import get_config
@@ -31,6 +32,7 @@ from app.services import channels as channel_service
 from app.services import events as event_bus
 from app.services import eventsub as eventsub_service
 from app.services import library, notifications, vods
+from app.services.http import ssl_context
 from app.services.settings_store import get_settings
 from app.util import utcnow
 from app.worker.queue import enqueue
@@ -346,7 +348,7 @@ async def publish_channel(ctx: dict[str, Any], channel_id: int) -> dict[str, Any
                 job.message = "channel no longer exists"
                 return {"skipped": True}
             rows = await vods.channel_vods(session, channel_id)
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(verify=ssl_context()) as client:
                 stats = await library.publish_channel(
                     channel,
                     rows,
@@ -414,11 +416,8 @@ async def token_maintenance(ctx: dict[str, Any]) -> bool:
 
 async def prune_jobs(ctx: dict[str, Any], keep: int = 500) -> int:
     async with session_scope() as session:
-        ids = list(
-            (await session.exec(select(Job.id).order_by(Job.created_at.desc()).offset(keep))).all()
-        )
-        for job_id in ids:
-            row = await session.get(Job, job_id)
-            if row:
-                await session.delete(row)
+        old = select(Job.id).order_by(Job.created_at.desc()).offset(keep)
+        ids = list((await session.exec(old)).all())
+        if ids:
+            await session.exec(delete(Job).where(Job.id.in_(old)))  # type: ignore[union-attr]
     return len(ids)

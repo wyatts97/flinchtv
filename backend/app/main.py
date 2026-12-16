@@ -4,11 +4,11 @@ import asyncio
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 
-from app import __version__
+from app import __version__, static_files
+from app.compression import CompressText
 from app.config import get_config
 from app.db import dispose_engine, init_db, session_scope
 from app.logging_conf import configure_logging, get_logger
@@ -43,6 +43,8 @@ configure_logging(cfg.log_level, cfg.log_format)
 async def lifespan(app: FastAPI):
     cfg.ensure_dirs()
     await init_db()
+    # Slow enough to notice, so done before anyone is waiting on a stream.
+    await asyncio.to_thread(shared_http.ssl_context)
     async with session_scope() as session:
         row = await get_settings_row(session)
         log.info(
@@ -82,6 +84,7 @@ app = FastAPI(
     redoc_url=None,
 )
 app.state.limiter = limiter
+app.add_middleware(CompressText)
 
 
 @app.exception_handler(RateLimitExceeded)
@@ -104,35 +107,28 @@ app.include_router(eventsub.router)
 
 
 # ---------------------------------------------------------------- static SPA
-# Types Python's mimetypes table does not reliably know on every platform.
-ROOT_MEDIA_TYPES = {
-    ".webmanifest": "application/manifest+json",
-    ".ico": "image/x-icon",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-}
-
 static_dir = cfg.static_dir
 if static_dir.is_dir():
     assets = static_dir / "assets"
     if assets.is_dir():
-        app.mount("/assets", StaticFiles(directory=assets), name="assets")
+        app.mount("/assets", static_files.HashedAssets(directory=assets), name="assets")
 
     @app.get("/sw.js", include_in_schema=False)
-    async def service_worker():  # pragma: no cover
+    async def service_worker(request: Request):  # pragma: no cover
         # Never cached by the browser's HTTP cache: a stale worker keeps serving
         # a stale app shell, and updates are how a worker fix ever reaches you.
         path = static_dir / "sw.js"
         if path.exists():
-            return FileResponse(
+            return static_files.serve_file(
                 path,
-                media_type="text/javascript",
-                headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+                request.headers,
+                cache_control=static_files.REVALIDATE,
+                extra_headers={"Service-Worker-Allowed": "/"},
             )
         return JSONResponse(status_code=404, content={"detail": "not found"})
 
     @app.get("/{full_path:path}", include_in_schema=False)
-    async def spa(full_path: str):
+    async def spa(full_path: str, request: Request):
         # Anything that is not an API/tuner route falls through to the SPA so
         # client-side routing works on refresh.
         if full_path.startswith(("api/", "tuner/", "hls/", "stream/", "eventsub/", "vod/")):
@@ -142,11 +138,15 @@ if static_dir.is_dir():
         if "/" not in full_path and "\\" not in full_path and full_path not in ("", ".", ".."):
             asset = static_dir / full_path
             if asset.is_file() and asset.resolve().parent == static_dir.resolve():
-                media_type = ROOT_MEDIA_TYPES.get(asset.suffix)
-                return FileResponse(asset, media_type=media_type)
+                return static_files.serve_file(
+                    asset, request.headers, cache_control=static_files.SHORT
+                )
         index = static_dir / "index.html"
         if index.exists():
-            return FileResponse(index)
+            # Revalidated on every visit: it names the current build's files.
+            return static_files.serve_file(
+                index, request.headers, cache_control=static_files.REVALIDATE
+            )
         return JSONResponse(status_code=404, content={"detail": "ui not built"})
 else:  # pragma: no cover - dev mode, Vite serves the UI
 

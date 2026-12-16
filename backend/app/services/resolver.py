@@ -151,21 +151,22 @@ def binaries_available() -> dict[str, bool]:
 
 
 async def binary_versions() -> dict[str, str | None]:
-    versions: dict[str, str | None] = {}
-    for name, args in (
-        ("streamlink", [STREAMLINK_BIN, "--version"]),
-        ("yt-dlp", [YTDLP_BIN, "--version"]),
-        ("ffmpeg", ["ffmpeg", "-version"]),
-    ):
+    async def version(args: list[str]) -> str | None:
         if shutil.which(args[0]) is None:
-            versions[name] = None
-            continue
+            return None
         try:
             code, out, _err = await _run(args, timeout=15)
-            versions[name] = out.splitlines()[0].strip() if code == 0 and out else None
         except ResolveError:
-            versions[name] = None
-    return versions
+            return None
+        return out.splitlines()[0].strip() if code == 0 and out else None
+
+    # Side by side: each is a Python or ffmpeg start-up, a second or so apiece.
+    streamlink, ytdlp, ffmpeg = await asyncio.gather(
+        version([STREAMLINK_BIN, "--version"]),
+        version([YTDLP_BIN, "--version"]),
+        version(["ffmpeg", "-version"]),
+    )
+    return {"streamlink": streamlink, "yt-dlp": ytdlp, "ffmpeg": ffmpeg}
 
 
 def _twitch_args(

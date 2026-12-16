@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Activity, Play, Plus, Radio, RefreshCw } from 'lucide-react'
 import { api } from '@/lib/api'
+import { previewImage } from '@/lib/images'
 import type { Dashboard as DashboardData, LiveChannel } from '@/lib/types'
 import {
   Badge,
@@ -186,7 +187,12 @@ function Featured({ channel }: { channel: LiveChannel }) {
       )}
     >
       <div className="relative aspect-video bg-ink-800">
-        <img src={channel.thumbnail_url} alt="" className="absolute inset-0 size-full object-cover" />
+        <img
+          {...previewImage(channel.thumbnail_url, '(min-width: 1280px) 52rem, 100vw')}
+          alt=""
+          className="absolute inset-0 size-full object-cover"
+          fetchPriority="high"
+        />
         <PlayOverlay />
         <span className="absolute top-3 left-3 flex items-center gap-2 sm:top-4 sm:left-4">
           <LiveBadge />
@@ -225,7 +231,13 @@ function LiveRow({ channel }: { channel: LiveChannel }) {
       className="group -mx-2 flex gap-3 rounded-2xl p-2 transition-colors hover:bg-ink-800 glass:mx-0 glass:card-surface glass:hover:bg-ink-700"
     >
       <span className="relative aspect-video w-36 shrink-0 overflow-hidden rounded-xl bg-ink-800">
-        <img src={channel.thumbnail_url} alt="" className="size-full object-cover" loading="lazy" />
+        <img
+          {...previewImage(channel.thumbnail_url, '144px')}
+          alt=""
+          className="size-full object-cover"
+          loading="lazy"
+          decoding="async"
+        />
         <span className="absolute bottom-1.5 left-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] font-semibold text-white">
           {formatNumber(channel.viewers)}
         </span>
@@ -245,7 +257,16 @@ function LiveCard({ channel }: { channel: LiveChannel }) {
   return (
     <Link to={`/watch/${channel.login}`} className="group card-surface overflow-hidden transition-colors hover:border-twitch-500/60">
       <div className="relative">
-        <img src={channel.thumbnail_url} alt="" className="aspect-video w-full bg-ink-800 object-cover" loading="lazy" />
+        <img
+          {...previewImage(
+            channel.thumbnail_url,
+            '(min-width: 1536px) 19rem, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw',
+          )}
+          alt=""
+          className="aspect-video w-full bg-ink-800 object-cover"
+          loading="lazy"
+          decoding="async"
+        />
         <PlayOverlay />
       </div>
       <div className="space-y-1.5 p-3.5">

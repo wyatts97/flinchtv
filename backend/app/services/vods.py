@@ -80,6 +80,32 @@ async def count_by_state(session: AsyncSession) -> dict[str, int]:
     return {str(state.value if hasattr(state, "value") else state): count for state, count in rows}
 
 
+async def counts_by_channel(
+    session: AsyncSession, channel_id: int | None = None
+) -> dict[int, dict[str, int]]:
+    """Per channel: VODs in each state, how many in all, and bytes on disk.
+
+    Counted by the database in one query. Loading every VOD of every channel to
+    count them here took longer the more there was in the library.
+    """
+    statement = select(
+        Vod.channel_id, Vod.state, func.count(Vod.id), func.coalesce(func.sum(Vod.bytes), 0)
+    ).group_by(Vod.channel_id, Vod.state)
+    if channel_id is not None:
+        statement = statement.where(Vod.channel_id == channel_id)
+    found: dict[int, dict[str, int]] = {}
+    for owner, state, count, size in (await session.exec(statement)).all():
+        counts = found.setdefault(owner, {"total": 0, "archived_bytes": 0})
+        counts[state.value] = count
+        counts["total"] += count
+        counts["archived_bytes"] += size
+    return found
+
+
+async def archived_bytes(session: AsyncSession) -> int:
+    return (await session.exec(select(func.coalesce(func.sum(Vod.bytes), 0)))).one()
+
+
 # -------------------------------------------------------------------------- sync
 async def sync_channel_vods(
     session: AsyncSession,
@@ -311,6 +337,7 @@ async def download_vod(
 
     vod.state = VodState.complete
     vod.mode = VodMode.archive
+    library.forget_library_size()
     vod.file_path = str(produced)
     vod.bytes = produced.stat().st_size
     vod.progress = 100.0
@@ -349,6 +376,7 @@ def delete_vod_file(vod: Vod) -> bool:
     # Leftover partial downloads
     for partial in path.parent.glob(f"{path.stem}.*.part"):
         partial.unlink(missing_ok=True)
+    library.forget_library_size()
     return removed
 
 

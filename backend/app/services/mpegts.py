@@ -24,6 +24,10 @@ NULL_PID = 0x1FFF
 CLOCK_HZ = 90_000
 PTS_WRAP = 1 << 33
 
+# Header bytes reduced to one flag each, for `_marked_packets`.
+_UNIT_START = bytes(1 if byte & 0x40 else 0 for byte in range(256))
+_ADAPTATION = bytes(1 if byte & 0x20 else 0 for byte in range(256))
+
 VIDEO_STREAM_TYPES = frozenset({0x01, 0x02, 0x10, 0x1B, 0x24})
 AUDIO_STREAM_TYPES = frozenset({0x03, 0x04, 0x0F, 0x11, 0x81})
 
@@ -64,6 +68,43 @@ def iter_packets(data: bytes | bytearray) -> Iterator[int]:
         ):
             nxt += 1
         pos = nxt
+
+
+def _is_aligned(data: bytes | bytearray) -> bool:
+    """Whether the data is whole packets back to back, with no junk to skip.
+
+    True of everything Twitch serves, and checked at C speed. It is what lets
+    the functions below read one header byte of every packet as a slice instead
+    of stepping through a megabyte and a half of video in Python.
+    """
+    count = len(data) // PACKET_SIZE
+    return data[: count * PACKET_SIZE : PACKET_SIZE].count(SYNC_BYTE) == count
+
+
+def _whole_packets(data: bytes | bytearray) -> bytes | bytearray:
+    """`data` as whole packets back to back, dropping any junk between them."""
+    if _is_aligned(data):
+        return data
+    return b"".join(data[pos : pos + PACKET_SIZE] for pos in iter_packets(data))
+
+
+def _marked_packets(data: bytes | bytearray) -> list[int]:
+    """Offsets of the packets that start a unit or have an adaptation field.
+
+    The only ones that can hold a table, a timestamp or a PCR: a few hundred of
+    the nine thousand in a 1080p segment. Expects aligned data.
+    """
+    end = len(data) // PACKET_SIZE * PACKET_SIZE
+    starts = data[1:end:PACKET_SIZE].translate(_UNIT_START)
+    adapted = data[3:end:PACKET_SIZE].translate(_ADAPTATION)
+    marks = int.from_bytes(starts, "big") | int.from_bytes(adapted, "big")
+    flags = marks.to_bytes(len(starts), "big")
+    found = []
+    at = flags.find(1)
+    while at >= 0:
+        found.append(at * PACKET_SIZE)
+        at = flags.find(1, at + 1)
+    return found
 
 
 def packet_pid(data: bytes | bytearray, pos: int) -> int:
@@ -318,6 +359,23 @@ def _pes_payload(pes: bytes) -> bytes:
     return pes[9 + pes[8] :]
 
 
+def _scan_order(data: bytes | bytearray, scan: SegmentScan) -> Iterator[int]:
+    """Offsets of the packets `scan` still has something to learn from.
+
+    Every one until its keyframe is whole. After that the middle of a frame has
+    nothing more to say, and that is nearly all of them.
+    """
+    pos = 0
+    end = len(data) - PACKET_SIZE
+    while pos <= end and scan.keyframe is None:
+        yield pos
+        pos += PACKET_SIZE
+    if pos <= end:
+        for marked in _marked_packets(data):
+            if marked >= pos:
+                yield marked
+
+
 def scan_segment(data: bytes) -> SegmentScan:
     """Read a segment's program, first timestamp, first keyframe and audio format."""
     scan = SegmentScan()
@@ -333,7 +391,8 @@ def scan_segment(data: bytes) -> SegmentScan:
     # access unit is known to be whole.
     video_es = bytearray()
 
-    for pos in iter_packets(data):
+    data = _whole_packets(data)
+    for pos in _scan_order(data, scan):
         pid = packet_pid(data, pos)
         if pid == PAT_PID:
             section = _section(data, pos)
@@ -502,6 +561,9 @@ class ContinuityCounter:
         self._next: dict[int, int] = {}
 
     def apply(self, buf: bytearray) -> None:
+        if _is_aligned(buf):
+            self._apply_aligned(buf)
+            return
         for pos in iter_packets(buf):
             pid = packet_pid(buf, pos)
             if pid == NULL_PID:
@@ -513,6 +575,35 @@ class ContinuityCounter:
             buf[pos + 3] = (buf[pos + 3] & 0xF0) | counter
             if has_payload:
                 self._next[pid] = (nxt + 1) & 0x0F
+
+    def _apply_aligned(self, buf: bytearray) -> None:
+        """The same numbering, over one header byte of every packet at a time."""
+        end = len(buf) // PACKET_SIZE * PACKET_SIZE
+        controls = bytearray(buf[3:end:PACKET_SIZE])
+        upcoming = self._next
+        current = NULL_PID
+        nxt = 0
+        for i, (high, low, control) in enumerate(
+            zip(buf[1:end:PACKET_SIZE], buf[2:end:PACKET_SIZE], controls, strict=True)
+        ):
+            pid = (high & 0x1F) << 8 | low
+            if pid != current:
+                # Packets of one stream come in long runs: look its count up
+                # once for each rather than once a packet.
+                if current != NULL_PID:
+                    upcoming[current] = nxt
+                current = pid
+                nxt = upcoming.get(pid, 0)
+            if pid == NULL_PID:
+                continue
+            if control & 0x10:
+                controls[i] = control & 0xF0 | nxt
+                nxt = nxt + 1 & 0x0F
+            else:
+                controls[i] = control & 0xF0 | nxt - 1 & 0x0F
+        if current != NULL_PID:
+            upcoming[current] = nxt
+        buf[3:end:PACKET_SIZE] = controls
 
 
 def remux(
@@ -528,33 +619,54 @@ def remux(
     one table of its own - and any stream the output does not have. Returns
     the packets and the last PCR they carry, re-stamped.
     """
+    data = _whole_packets(data)
+    end = len(data) // PACKET_SIZE * PACKET_SIZE
+    targets = {pid: to for pid, to in pid_map.items() if pid not in program_pids}
+    pids = [
+        (high & 0x1F) << 8 | low
+        for high, low in zip(data[1:end:PACKET_SIZE], data[2:end:PACKET_SIZE], strict=True)
+    ]
+
+    # Copied in runs of packets to keep, which is the whole segment bar a few
+    # tables, rather than one packet at a time.
     out = bytearray()
+    run: int | None = None
+    for i, pid in enumerate(pids):
+        if pid in targets:
+            if run is None:
+                run = i
+        elif run is not None:
+            out += data[run * PACKET_SIZE : i * PACKET_SIZE]
+            run = None
+    if run is not None:
+        out += data[run * PACKET_SIZE : end]
+
+    if any(pid != to for pid, to in targets.items()):
+        mapped = [targets[pid] for pid in pids if pid in targets]
+        out[1::PACKET_SIZE] = bytes(
+            (high & 0xE0) | (to >> 8) & 0x1F
+            for high, to in zip(out[1::PACKET_SIZE], mapped, strict=True)
+        )
+        out[2::PACKET_SIZE] = bytes(to & 0xFF for to in mapped)
+
     last_pcr: int | None = None
-    for pos in iter_packets(data):
-        pid = packet_pid(data, pos)
-        if pid in program_pids:
-            continue
-        target = pid_map.get(pid)
-        if target is None:
-            continue
-        packet = bytearray(data[pos : pos + PACKET_SIZE])
-        packet[1] = (packet[1] & 0xE0) | ((target >> 8) & 0x1F)
-        packet[2] = target & 0xFF
-        pcr = _pcr_offset(packet, 0)
+    # Only a packet that starts a frame or has an adaptation field can carry a
+    # timestamp or a PCR.
+    for pos in _marked_packets(out):
+        pcr = _pcr_offset(out, pos)
         if pcr is not None:
-            value = wrap(_read_pcr(packet, pcr) + ticks)
+            value = wrap(_read_pcr(out, pcr) + ticks)
             if ticks:
-                _write_pcr(packet, pcr, value)
+                _write_pcr(out, pcr, value)
             last_pcr = value
-        if ticks and packet[1] & 0x40:
-            idx = _payload_start(packet, 0)
+        if ticks and out[pos + 1] & 0x40:
+            idx = _payload_start(out, pos)
             if idx is not None:
-                pts, dts = _pes_timestamps(packet, idx, PACKET_SIZE)
+                pts, dts = _pes_timestamps(out, idx, pos + PACKET_SIZE)
                 if pts is not None:
-                    _write_timestamp(packet, pts, wrap(_read_timestamp(packet, pts) + ticks))
+                    _write_timestamp(out, pts, wrap(_read_timestamp(out, pts) + ticks))
                 if dts is not None:
-                    _write_timestamp(packet, dts, wrap(_read_timestamp(packet, dts) + ticks))
-        out += packet
+                    _write_timestamp(out, dts, wrap(_read_timestamp(out, dts) + ticks))
     return out, last_pcr
 
 

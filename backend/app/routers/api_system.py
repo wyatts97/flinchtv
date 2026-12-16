@@ -113,7 +113,7 @@ async def dashboard(
             for c in live
         ],
         "vods": await vods.count_by_state(session),
-        "disk": library.disk_usage(cfg.media_root),
+        "disk": await library.disk_usage(cfg.media_root),
         "jobs": [
             {
                 "id": j.id,
@@ -227,7 +227,7 @@ async def diagnostics(
             "media_root_writable": writable,
             "database": str(cfg.db_path),
         },
-        "disk": library.disk_usage(media_root),
+        "disk": await library.disk_usage(media_root),
         "urls": {
             "self_base_url": settings.self_base_url,
             "public_base_url": settings.public_base_url,

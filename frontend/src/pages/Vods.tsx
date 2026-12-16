@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, ExternalLink, ListVideo, RefreshCw, SkipForward, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/api'
+import { vodThumbnail } from '@/lib/images'
 import type { Vod, VodState } from '@/lib/types'
 import {
   Badge,
@@ -148,10 +149,10 @@ export default function Vods() {
                   <VodRow
                     key={vod.id}
                     vod={vod}
-                    onDownload={() => download.mutate(vod.id)}
-                    onRetry={() => retry.mutate(vod.id)}
-                    onDelete={() => remove.mutate(vod.id)}
-                    onSkip={() => skip.mutate(vod.id)}
+                    onDownload={download.mutate}
+                    onRetry={retry.mutate}
+                    onDelete={remove.mutate}
+                    onSkip={skip.mutate}
                   />
                 ))}
               </tbody>
@@ -163,7 +164,9 @@ export default function Vods() {
   )
 }
 
-function VodRow({
+// Up to 300 of these, refreshed every 15 seconds and on every bit of download
+// progress: only the rows that changed are drawn again.
+const VodRow = memo(function VodRow({
   vod,
   onDownload,
   onRetry,
@@ -171,10 +174,10 @@ function VodRow({
   onSkip,
 }: {
   vod: Vod
-  onDownload: () => void
-  onRetry: () => void
-  onDelete: () => void
-  onSkip: () => void
+  onDownload: (id: number) => void
+  onRetry: (id: number) => void
+  onDelete: (id: number) => void
+  onSkip: (id: number) => void
 }) {
   return (
     <tr className="align-top">
@@ -182,12 +185,16 @@ function VodRow({
         <div className="flex items-start gap-3">
           {vod.thumbnail_url && (
             <img
-              src={vod.thumbnail_url}
+              src={vodThumbnail(vod.thumbnail_url)}
               alt=""
               className="hidden w-24 shrink-0 rounded border border-ink-700 object-cover sm:block"
               loading="lazy"
+              decoding="async"
               onError={(e) => {
-                e.currentTarget.style.display = 'none'
+                const image = e.currentTarget
+                // Not offered at this size: take it as Twitch gave it.
+                if (vod.thumbnail_url && image.src !== vod.thumbnail_url) image.src = vod.thumbnail_url
+                else image.style.display = 'none'
               }}
             />
           )}
@@ -230,19 +237,19 @@ function VodRow({
             <ExternalLink className="size-4" aria-hidden />
           </a>
           {vod.state === 'failed' ? (
-            <Button variant="ghost" size="icon" onClick={onRetry} title="Retry download">
+            <Button variant="ghost" size="icon" onClick={() => onRetry(vod.id)} title="Retry download">
               <RefreshCw className="size-4" />
             </Button>
           ) : (
-            <Button variant="ghost" size="icon" onClick={onDownload} title="Archive to disk">
+            <Button variant="ghost" size="icon" onClick={() => onDownload(vod.id)} title="Archive to disk">
               <Download className="size-4" />
             </Button>
           )}
-          <Button variant="ghost" size="icon" onClick={onSkip} title="Skip (hide from Jellyfin)">
+          <Button variant="ghost" size="icon" onClick={() => onSkip(vod.id)} title="Skip (hide from Jellyfin)">
             <SkipForward className="size-4" />
           </Button>
           {vod.file_path && (
-            <Button variant="ghost" size="icon" onClick={onDelete} title="Delete file from disk">
+            <Button variant="ghost" size="icon" onClick={() => onDelete(vod.id)} title="Delete file from disk">
               <Trash2 className="size-4" />
             </Button>
           )}
@@ -250,4 +257,4 @@ function VodRow({
       </td>
     </tr>
   )
-}
+})

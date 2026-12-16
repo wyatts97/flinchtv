@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 
 from app.logging_conf import get_logger
+from app.services.http import ssl_context
 
 log = get_logger(__name__)
 
@@ -94,7 +95,7 @@ class TwitchClient:
     # ---------------------------------------------------------------- lifecycle
     async def __aenter__(self) -> TwitchClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=self._timeout)
+            self._client = httpx.AsyncClient(timeout=self._timeout, verify=ssl_context())
         return self
 
     async def __aexit__(self, *_exc: object) -> None:
@@ -104,7 +105,7 @@ class TwitchClient:
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=self._timeout)
+            self._client = httpx.AsyncClient(timeout=self._timeout, verify=ssl_context())
         return self._client
 
     # -------------------------------------------------------------------- auth

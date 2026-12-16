@@ -51,7 +51,8 @@
   --panel-border: #1b1d27;
   --panel-shadow: none;
   --panel-blur: none;
-  --page-bg: #0b0b12;
+  --page-base: #0b0b12;
+  --page-bg: var(--page-base);
 }
 
 [data-theme='glass'] {
@@ -73,7 +74,8 @@
     radial-gradient(45% 40% at 80% 10%, rgb(255 140 100 / 0.16), transparent 70%),
     radial-gradient(50% 45% at 90% 85%, rgb(47 91 216 / 0.3), transparent 70%),
     radial-gradient(45% 40% at 20% 95%, rgb(125 47 107 / 0.3), transparent 70%),
-    #07070d;
+    var(--page-base);
+  --page-base: #07070d;
 
   /*
     The ink greys become tints of white, so everything that paints with them -
@@ -115,8 +117,23 @@
 
   body {
     @apply text-ink-200 font-sans antialiased;
+    background-color: var(--page-base);
+  }
+
+  /*
+    The page's light, as a layer of its own that stays put while the page moves
+    over it. As a fixed background on the body, all four gradients were painted
+    again for every frame of scrolling. Below everything, the watch page's own
+    backdrop (-z-10) included.
+  */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -20;
+    pointer-events: none;
     background: var(--page-bg);
-    background-attachment: fixed;
+    will-change: transform;
   }
 
   /* Native dropdown lists ignore translucency: give them a solid colour. */

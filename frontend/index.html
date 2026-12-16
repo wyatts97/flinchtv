@@ -29,6 +29,10 @@
           document.querySelector('meta[name="theme-color"]').content = '#08090d'
         }
       } catch (e) {}
+      // Nothing can be drawn until this is answered, so ask before the app has
+      // even loaded (picked up in src/lib/api.ts).
+      window.flinchtvSession = fetch('/api/session', { credentials: 'same-origin' })
+      window.flinchtvSession.catch(function () {})
     </script>
     <title>FlinchTV</title>
   </head>

@@ -5,6 +5,7 @@ import unicodedata
 from datetime import UTC, datetime
 
 _INVALID_PATH_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_THUMBNAIL_SIZE = re.compile(r"-\d{2,4}x\d{2,4}\.(?=\w+$)")
 _MULTI_SPACE = re.compile(r"\s+")
 # Names Windows refuses to create regardless of extension.
 _RESERVED = {
@@ -98,6 +99,13 @@ def twitch_thumbnail(url: str | None, width: int = 1280, height: int = 720) -> s
         .replace("{width}", str(width))
         .replace("{height}", str(height))
     )
+
+
+def thumbnail_at(url: str | None, width: int) -> str | None:
+    """The same Twitch thumbnail at another width, when its url says its size."""
+    if not url:
+        return url
+    return _THUMBNAIL_SIZE.sub(f"-{width}x{width * 9 // 16}.", url)
 
 
 def normalise_channel_input(value: str) -> str:

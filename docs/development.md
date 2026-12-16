@@ -6,6 +6,8 @@
 backend/
   app/
     main.py              FastAPI app, static SPA mount
+    static_files.py      serves the web build: precompressed, cached for good
+    compression.py       gzip for API answers and playlists, never for streams
     config.py            env-driven process config (paths, secret)
     db.py                async SQLite engine, create_all + additive migrations
     models.py            SQLModel tables
@@ -45,7 +47,7 @@ backend/
 frontend/
   src/
     App.tsx              routing + auth gating
-    lib/                 api client, types, formatters, SSE hook
+    lib/                 api client, types, formatters, SSE hook, lazy pages
     components/          ui.tsx primitives, Layout
     pages/               Setup, Login, Dashboard, Channels, Vods, Jobs, Settings
 docker/                  Dockerfile, entrypoint, Caddyfile
@@ -107,12 +109,12 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 
 ```bash
 cd backend
-python -m pytest -q                 # 336 tests
+python -m pytest -q                 # 351 tests
 python -m ruff check .
 python -m mypy app                  # advisory
 
 cd ../frontend
-npm run build                       # includes tsc type checking
+npm run build                       # includes tsc type checking; writes .br/.gz
 ```
 
 The test suite deliberately concentrates on the fragile, high-value logic:
@@ -121,6 +123,7 @@ The test suite deliberately concentrates on the fragile, high-value logic:
 |---|---|
 | `test_hls.py` | Twitch ad-segment detection and playlist rewriting |
 | `test_tuner.py` | M3U ↔ XMLTV id consistency, guide window, offline handling |
+| `test_performance.py` | compression, static files, caches and counts answer the same as without them |
 | `test_library.py` | paths, NFO contents, idempotency, pruning, archive/strm modes |
 | `test_twitch.py` | token caching, 401 refresh, pagination, EventSub payloads (respx) |
 | `test_eventsub.py` | HMAC verification and timestamp freshness |

@@ -35,6 +35,9 @@ self.addEventListener('activate', (event) => {
             .map((key) => caches.delete(key)),
         ),
       )
+      // Lets a navigation's request leave while this worker is still starting.
+      .then(() => self.registration.navigationPreload?.enable())
+      .catch(() => undefined)
       .then(() => self.clients.claim()),
   )
 })
@@ -64,7 +67,8 @@ self.addEventListener('fetch', (event) => {
   // falling back to the cached shell when offline.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      Promise.resolve(event.preloadResponse)
+        .then((preloaded) => preloaded || fetch(request))
         .then((response) => {
           if (response.ok) {
             const copy = response.clone()

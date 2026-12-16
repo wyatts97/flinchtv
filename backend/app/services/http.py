@@ -12,6 +12,9 @@ lifespan, and unit tests import routers directly.
 
 from __future__ import annotations
 
+import functools
+import ssl
+
 import httpx
 
 # Twitch's CDN is friendlier to something that looks like the web player.
@@ -43,11 +46,24 @@ _LIMITS = httpx.Limits(
 _client: httpx.AsyncClient | None = None
 
 
+@functools.cache
+def ssl_context() -> ssl.SSLContext:
+    """The one TLS context every client in the app shares.
+
+    Left to itself, each `httpx.AsyncClient` parses the whole certificate store
+    again - tens of milliseconds at best, over a second on a slow disk - and it
+    does so on the event loop, so a background job opening a client stalled
+    every playlist being served at that moment.
+    """
+    return httpx.create_ssl_context()
+
+
 def get_client() -> httpx.AsyncClient:
     """Return the shared client, creating it on first use."""
     global _client
     if _client is None or _client.is_closed:
         _client = httpx.AsyncClient(
+            verify=ssl_context(),
             timeout=PLAYLIST_TIMEOUT,
             follow_redirects=True,
             limits=_LIMITS,

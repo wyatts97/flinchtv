@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import get_config
@@ -100,7 +99,10 @@ class ResolvedSettings:
 
 
 async def get_settings_row(session: AsyncSession) -> Settings:
-    row = (await session.exec(select(Settings).where(Settings.id == 1))).first()
+    # `get` answers from the session when it already holds the row. A request
+    # reads the settings two or three times - signing in, then the endpoint
+    # itself - and only the first of those needs the database.
+    row = await session.get(Settings, 1)
     if row is None:
         cfg = get_config()
         row = Settings(
@@ -129,6 +131,9 @@ async def get_settings_row(session: AsyncSession) -> Settings:
         row.vapid_private_key_enc = encrypt(private)
         session.add(row)
         await session.commit()
+    # The session only holds its rows weakly: without this, the one the auth
+    # check loaded is gone again before the endpoint asks for it.
+    session.info["settings_row"] = row
     return row
 
 

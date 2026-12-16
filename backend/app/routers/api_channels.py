@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -16,12 +17,17 @@ from app.services import channels as channel_service
 from app.services import images, library, tuner, vods
 from app.services.channels import ChannelError
 from app.services.settings_store import ResolvedSettings, get_settings
-from app.util import sanitize_filename, twitch_thumbnail, utcnow
+from app.util import sanitize_filename, thumbnail_at, twitch_thumbnail, utcnow
 from app.worker.queue import enqueue
 
 log = get_logger(__name__)
 
 router = APIRouter(prefix="/api/channels", tags=["channels"])
+
+NO_VODS = {"total": 0, "archived_bytes": 0}
+# Widths a live preview is offered in. The dashboard's tiles are a fraction of
+# the size of the full picture, and so is what they need to download.
+PREVIEW_WIDTHS = (320, 640, 1280)
 
 
 def _to_out(channel: Channel, settings: ResolvedSettings, counts: dict[str, int]) -> ChannelOut:
@@ -42,14 +48,8 @@ def _to_out(channel: Channel, settings: ResolvedSettings, counts: dict[str, int]
 
 
 async def _counts(session: AsyncSession, channel_id: int) -> dict[str, int]:
-    rows = await vods.channel_vods(session, channel_id)
-    counts: dict[str, int] = {}
-    for row in rows:
-        key = row.state.value
-        counts[key] = counts.get(key, 0) + 1
-    counts["total"] = len(rows)
-    counts["archived_bytes"] = sum(r.bytes or 0 for r in rows)
-    return counts
+    counts = await vods.counts_by_channel(session, channel_id)
+    return counts.get(channel_id, NO_VODS)
 
 
 @router.get("", response_model=list[ChannelOut])
@@ -58,7 +58,8 @@ async def list_channels(
 ) -> list[ChannelOut]:
     settings = await get_settings(session)
     rows = await channel_service.list_channels(session)
-    return [_to_out(c, settings, await _counts(session, c.id or 0)) for c in rows]
+    counts = await vods.counts_by_channel(session)
+    return [_to_out(c, settings, counts.get(c.id or 0, NO_VODS)) for c in rows]
 
 
 @router.post("", response_model=ChannelOut, status_code=201)
@@ -158,7 +159,8 @@ async def delete_channel(
     display = channel.display_name
 
     if delete_files:
-        library.remove_series(get_config().media_root, channel)
+        # Possibly hundreds of gigabytes of files, on a slow disk.
+        await asyncio.to_thread(library.remove_series, get_config().media_root, channel)
 
     # Every table that references channel.id must be cleared first, or SQLite's
     # foreign key enforcement rejects the delete.
@@ -254,7 +256,9 @@ async def preview_paths(
 @router.get("/{channel_id}/thumbnail", response_class=Response)
 async def channel_thumbnail(
     channel_id: int,
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_db)],
+    w: Annotated[int, Query(ge=1, description="Width it will be shown at")] = PREVIEW_WIDTHS[-1],
 ) -> Response:
     """Live preview for a channel, falling back to the avatar.
 
@@ -269,8 +273,12 @@ async def channel_thumbnail(
 
     # Re-normalise on read: rows written before the placeholder fix still hold a
     # literal `-{width}x{height}.jpg`, and this repairs them transparently.
-    url = twitch_thumbnail(channel.live_thumbnail_url)
-    entry = await images.get_image(f"preview:{channel_id}", url, ttl=images.PREVIEW_TTL)
+    width = next((size for size in PREVIEW_WIDTHS if size >= w), PREVIEW_WIDTHS[-1])
+    url = thumbnail_at(twitch_thumbnail(channel.live_thumbnail_url), width)
+    # Twitch may take seconds to answer. Give the database connection back
+    # first: a page of previews could otherwise hold every one there is.
+    await session.close()
+    entry = await images.get_image(f"preview:{channel_id}:{width}", url, ttl=images.PREVIEW_TTL)
 
     if entry is None and channel.avatar_url:
         entry = await images.get_image(
@@ -281,16 +289,13 @@ async def channel_thumbnail(
         content, media_type = images.placeholder_preview(channel.display_name)
         return Response(content, media_type=media_type, headers={"Cache-Control": "max-age=30"})
 
-    return Response(
-        content=entry.content,
-        media_type=entry.content_type,
-        headers={"Cache-Control": "max-age=30"},
-    )
+    return entry.response(request, max_age=30)
 
 
 @router.get("/{channel_id}/avatar", response_class=Response)
 async def channel_avatar(
     channel_id: int,
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
     """Streamer avatar, cached server-side.
@@ -303,6 +308,7 @@ async def channel_avatar(
     if channel is None:
         raise HTTPException(status_code=404, detail="Channel not found")
 
+    await session.close()
     entry = await images.get_image(
         f"avatar:{channel_id}", channel.avatar_url, ttl=images.AVATAR_TTL
     )
@@ -310,8 +316,4 @@ async def channel_avatar(
         content, media_type = images.placeholder_avatar(channel.display_name)
         return Response(content, media_type=media_type, headers={"Cache-Control": "max-age=60"})
 
-    return Response(
-        content=entry.content,
-        media_type=entry.content_type,
-        headers={"Cache-Control": "max-age=300"},
-    )
+    return entry.response(request, max_age=300)

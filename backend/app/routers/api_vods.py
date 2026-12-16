@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import TypeAdapter
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -16,6 +17,8 @@ from app.util import utcnow
 from app.worker.queue import enqueue
 
 router = APIRouter(prefix="/api/vods", tags=["vods"])
+
+_VOD_LIST = TypeAdapter(list[VodOut])
 
 
 async def _login_map(session: AsyncSession) -> dict[int, str]:
@@ -31,12 +34,15 @@ async def list_vods(
     state: Annotated[list[VodState] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[VodOut]:
+) -> Response:
     rows = await vod_service.list_vods(
         session, channel_id=channel_id, states=state, limit=limit, offset=offset
     )
     logins = await _login_map(session)
-    return [VodOut.build(row, channel_login=logins.get(row.channel_id)) for row in rows]
+    out = [VodOut.build(row, channel_login=logins.get(row.channel_id)) for row in rows]
+    # Already validated by being built. Returned as a list, FastAPI would check
+    # and convert all of it a second time, which took longer than the query.
+    return Response(_VOD_LIST.dump_json(out), media_type="application/json")
 
 
 @router.get("/summary")
@@ -44,11 +50,10 @@ async def summary(
     _user: AdminUser, session: Annotated[AsyncSession, Depends(get_db)]
 ) -> dict:
     counts = await vod_service.count_by_state(session)
-    rows = await vod_service.list_vods(session, limit=500)
     return {
         "by_state": counts,
         "total": sum(counts.values()),
-        "archived_bytes": sum(r.bytes or 0 for r in rows if r.bytes),
+        "archived_bytes": await vod_service.archived_bytes(session),
     }
 
 
@@ -140,6 +145,7 @@ async def skip(
 @router.get("/{vod_id}/thumbnail", response_class=Response)
 async def vod_thumbnail(
     vod_id: int,
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
     """VOD artwork, cached and served through the shared client.
@@ -152,6 +158,7 @@ async def vod_thumbnail(
     if vod is None:
         raise HTTPException(status_code=404, detail="VOD not found")
 
+    await session.close()
     entry = await images.get_image(
         f"vod:{vod_id}", vod.thumbnail_url, ttl=images.AVATAR_TTL
     )
@@ -159,8 +166,4 @@ async def vod_thumbnail(
         content, media_type = images.placeholder_preview(vod.title or "")
         return Response(content, media_type=media_type, headers={"Cache-Control": "max-age=60"})
 
-    return Response(
-        content=entry.content,
-        media_type=entry.content_type,
-        headers={"Cache-Control": "max-age=300"},
-    )
+    return entry.response(request, max_age=300)

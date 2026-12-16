@@ -19,8 +19,11 @@ removed so a channel's folder always reflects the database.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import os
 import shutil
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +34,7 @@ import httpx
 from app.logging_conf import get_logger
 from app.models import Channel, Vod, VodMode, VodState
 from app.services.episodes import format_episode_tag
+from app.services.http import ssl_context
 from app.util import iso_z, sanitize_filename, utcnow
 
 log = get_logger(__name__)
@@ -49,11 +53,18 @@ class PublishStats:
 
 
 # --------------------------------------------------------------------------- io
-def _atomic_write_text(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(content, encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
+def _write_text(path: Path, content: str) -> None:
+    """Put `content` at `path`, leaving a file that already says it alone.
+
+    A publish rewrites every episode of a channel, and nearly all of them are
+    unchanged. Skipping those is most of the work saved, and it keeps their
+    modification times, which is what Jellyfin decides on when it rescans.
+    """
+    data = content.encode("utf-8")
+    with contextlib.suppress(OSError):
+        if path.read_bytes() == data:
+            return
+    _atomic_write_bytes(path, data)
 
 
 def _atomic_write_bytes(path: Path, content: bytes) -> None:
@@ -210,11 +221,12 @@ async def publish_channel(
     if channel.vod_mode is VodMode.off or not channel.enabled:
         return stats
 
-    root.mkdir(parents=True, exist_ok=True)
-    _atomic_write_text(root / "tvshow.nfo", build_tvshow_nfo(channel))
+    # Disk work goes through a thread: the library is often a NAS share, and a
+    # write that waits on it must not hold up a live playlist.
+    await asyncio.to_thread(_write_text, root / "tvshow.nfo", build_tvshow_nfo(channel))
 
     owns_client = http is None
-    client = http or httpx.AsyncClient()
+    client = http or httpx.AsyncClient(verify=ssl_context())
     try:
         if await _write_image_if_missing(client, channel.avatar_url, root / "poster.jpg"):
             stats.artwork_written += 1
@@ -255,14 +267,16 @@ async def publish_channel(
                     expected[season_root].discard(base)
                     continue
                 media_target = season_root / f"{base}.strm"
-                _atomic_write_text(
-                    media_target, build_strm_content(self_base_url, vod, tuner_token)
+                await asyncio.to_thread(
+                    _write_text, media_target, build_strm_content(self_base_url, vod, tuner_token)
                 )
 
             if media_target is None:
                 continue
 
-            _atomic_write_text(season_root / f"{base}.nfo", build_episode_nfo(channel, vod))
+            await asyncio.to_thread(
+                _write_text, season_root / f"{base}.nfo", build_episode_nfo(channel, vod)
+            )
             if await _write_image_if_missing(
                 client, vod.thumbnail_url, season_root / f"{base}-thumb.jpg"
             ):
@@ -271,11 +285,14 @@ async def publish_channel(
 
         for season in seasons:
             season_root = season_path(media_root, channel, season)
-            _atomic_write_text(season_root / "season.nfo", build_season_nfo(season))
+            await asyncio.to_thread(
+                _write_text, season_root / "season.nfo", build_season_nfo(season)
+            )
 
         if prune:
-            stats.files_removed += _prune(root, expected)
+            stats.files_removed += await asyncio.to_thread(_prune, root, expected)
     finally:
+        forget_library_size()
         if owns_client:
             await client.aclose()
 
@@ -349,21 +366,93 @@ def remove_series(media_root: Path, channel: Channel) -> bool:
     if not root.exists():
         return False
     shutil.rmtree(root, ignore_errors=True)
+    forget_library_size()
     log.info("removed series directory", path=str(root))
     return True
 
 
-def disk_usage(media_root: Path) -> dict[str, int]:
-    total, used, free = shutil.disk_usage(media_root)
-    library_bytes = 0
-    if media_root.exists():
-        for path in media_root.rglob("*"):
-            if path.is_file():
-                try:
-                    library_bytes += path.stat().st_size
-                except OSError:
-                    continue
-    return {"total": total, "used": used, "free": free, "library": library_bytes}
+# How long a measured library size is shown before it is measured again. Only a
+# download in progress changes it without telling us (see forget_library_size).
+LIBRARY_SIZE_TTL_SECONDS = 60.0
+
+
+@dataclass(slots=True)
+class _LibrarySize:
+    root: Path
+    bytes: int
+    measured_at: float
+
+
+_library_size: _LibrarySize | None = None
+_measuring: asyncio.Task[int] | None = None
+
+
+def forget_library_size() -> None:
+    """The library just changed: the next reader measures it afresh."""
+    global _library_size, _measuring
+    _library_size = None
+    # One already under way may have passed the change by.
+    _measuring = None
+
+
+def _tree_bytes(root: Path) -> int:
+    """Size of every file under `root`, not following linked directories."""
+    total = 0
+    pending = [str(root)]
+    while pending:
+        try:
+            entries = os.scandir(pending.pop())
+        except OSError:
+            continue
+        with entries:
+            for entry in entries:
+                with contextlib.suppress(OSError):
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(entry.path)
+                    elif entry.is_file():
+                        total += entry.stat().st_size
+    return total
+
+
+def _measure(media_root: Path) -> asyncio.Task[int]:
+    """The walk over the library, shared by everyone who asks while it runs."""
+    global _measuring
+    if _measuring is not None and not _measuring.done():
+        return _measuring
+
+    async def walk() -> int:
+        global _library_size
+        size = await asyncio.to_thread(_tree_bytes, media_root)
+        if _measuring is asyncio.current_task():
+            _library_size = _LibrarySize(media_root, size, time.monotonic())
+        return size
+
+    _measuring = asyncio.create_task(walk())
+    return _measuring
+
+
+async def disk_usage(media_root: Path) -> dict[str, int]:
+    """Space on the media volume, and how much of it the library takes up.
+
+    Free space is read every time. The library has to be walked file by file,
+    so its size is remembered: a slightly old one is returned as it is while a
+    new one is measured behind it, and only a reader with nothing to go on - the
+    first, or the first after a change - waits for the walk.
+    """
+    usage = await asyncio.to_thread(shutil.disk_usage, media_root)
+    known = _library_size
+    if known is None or known.root != media_root:
+        library_bytes = await asyncio.shield(_measure(media_root))
+    else:
+        library_bytes = known.bytes
+        if time.monotonic() - known.measured_at > LIBRARY_SIZE_TTL_SECONDS:
+            _measure(media_root)
+    return {
+        "total": usage.total,
+        "used": usage.used,
+        "free": usage.free,
+        "library": library_bytes,
+    }
 
 
 def build_publish_report(stats: PublishStats) -> dict[str, object]:
