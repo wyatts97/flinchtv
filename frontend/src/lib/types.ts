@@ -202,6 +202,20 @@ export interface WatchInfo {
   notify_enabled: boolean
 }
 
+/** Who this device sends chat as. */
+export interface ChatAccount {
+  /** False without the Twitch app's credentials, which connecting needs. */
+  available: boolean
+  login: string | null
+}
+
+/** What to approve on Twitch, and how many seconds to leave between asking. */
+export interface ChatConnectCode {
+  user_code: string
+  verification_uri: string
+  interval: number
+}
+
 /** Chat badge pictures, keyed the way a message names them: `subscriber/12`. */
 export type ChatBadges = Record<string, { title: string; url: string }>
 

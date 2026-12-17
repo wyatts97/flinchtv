@@ -299,3 +299,20 @@ class PushSubscription(SQLModel, table=True):
     failure_count: int = 0
     created_at: datetime = Field(default_factory=utcnow)
     last_success_at: datetime | None = None
+
+
+class ChatAccount(SQLModel, table=True):
+    """The Twitch account one browser/device sends chat with."""
+
+    __tablename__ = "chat_account"
+    __table_args__ = (UniqueConstraint("device_hash", name="uq_chat_account_device"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    # Of the random key in that device's cookie, which is not stored anywhere.
+    device_hash: str = Field(index=True)
+    twitch_user_id: str
+    login: str
+    access_token_enc: str
+    refresh_token_enc: str
+    created_at: datetime = Field(default_factory=utcnow)
+    seen_at: datetime = Field(default_factory=utcnow)

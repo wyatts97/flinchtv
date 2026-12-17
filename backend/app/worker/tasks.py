@@ -414,6 +414,16 @@ async def token_maintenance(ctx: dict[str, Any]) -> bool:
         return False
 
 
+async def check_chat_accounts(ctx: dict[str, Any]) -> int:
+    from app.services import chat_accounts
+
+    async with session_scope() as session:
+        settings = await get_settings(session)
+    if not settings.twitch_configured:
+        return 0
+    return await chat_accounts.check_all(settings)
+
+
 async def prune_jobs(ctx: dict[str, Any], keep: int = 500) -> int:
     async with session_scope() as session:
         old = select(Job.id).order_by(Job.created_at.desc()).offset(keep)

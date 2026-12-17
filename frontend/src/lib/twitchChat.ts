@@ -4,7 +4,8 @@
  * Twitch serves every chat over IRC on a WebSocket and lets anyone read it
  * without signing in, so the browser connects by itself: no token, nothing
  * through our server, and nothing of Twitch's own page to restyle. Reading is
- * all an anonymous connection may do; sending needs the viewer's own login.
+ * all an anonymous connection may do; sending goes through our server, as the
+ * Twitch account this device has connected (see ChatComposer).
  */
 
 import type { EmoteMap, LoadedEmotes } from './emotes'

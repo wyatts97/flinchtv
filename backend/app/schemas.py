@@ -308,6 +308,12 @@ class PushUnsubscribeRequest(BaseModel):
     id: int | None = None
 
 
+class ChatSendRequest(BaseModel):
+    channel: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=500)  # Twitch's own limit
+    reply_to: str | None = Field(default=None, max_length=64)
+
+
 class PushSubscriptionOut(BaseModel):
     id: int
     endpoint: str

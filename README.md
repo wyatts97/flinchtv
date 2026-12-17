@@ -49,9 +49,9 @@ services beyond Twitch itself.
   stays on screen with a short *Skipping an ad break* note instead of an ad. Includes
   picture-in-picture, keyboard shortcuts and automatic recovery from stalls.
 - **Chat that belongs here.** The channel's Twitch chat in FlinchTV's own panel, no Twitch login
-  needed: emotes (7TV, BTTV and FFZ included), badges, replies, subs and raids, with filters for mods and mentions and emote
-  spam counted instead of listed. In full screen it floats over the picture. To send a message,
-  open Twitch from the panel, or switch the panel to Twitch's own chat.
+  needed to read it: emotes (7TV, BTTV and FFZ included), badges, replies, subs and raids, with filters for mods and mentions and emote
+  spam counted instead of listed. In full screen it floats over the picture. To write
+  and reply, connect your Twitch account from the panel; each device connects its own.
 - **Installable app with go-live alerts.** FlinchTV is a PWA: install it on your phone or desktop,
   enable notifications, and every subscribed device gets a push when a channel goes live. Tapping
   it opens the stream. Pick a purple or dark app icon per device.

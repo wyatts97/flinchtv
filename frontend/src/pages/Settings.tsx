@@ -267,7 +267,7 @@ export default function Settings() {
             <>
               <Group
                 title="Twitch app"
-                description="Credentials from dev.twitch.tv/console/apps."
+                description="Credentials from dev.twitch.tv/console/apps. Sending chat needs them too; each device connects its own Twitch account from the chat panel."
                 action={
                   <Button size="sm" variant="outline" onClick={() => testTwitch.mutate()} loading={testTwitch.isPending}>
                     Test connection

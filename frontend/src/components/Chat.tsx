@@ -1,6 +1,8 @@
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -12,7 +14,6 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowDown,
-  ExternalLink,
   Gem,
   Gift,
   Info,
@@ -25,6 +26,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react'
+import { ChatComposer, DisconnectChat, useChatAccount, type ReplyTarget } from '@/components/ChatComposer'
 import { Input, Toggle } from '@/components/ui'
 import { api } from '@/lib/api'
 import { emotePicture, loadServiceEmotes } from '@/lib/emotes'
@@ -241,6 +243,15 @@ function NameAndBody({ message, badges }: { message: ChatMessage; badges: ChatBa
   )
 }
 
+/** Starts an answer to a message. Null where this device cannot send any. */
+const ReplyContext = createContext<((target: ReplyTarget) => void) | null>(null)
+
+function plainText(message: ChatMessage): string {
+  return message.segments
+    .map((part) => (part.type === 'emote' ? [part.name, ...(part.over ?? []).map((e) => e.name)].join(' ') : part.text))
+    .join('')
+}
+
 const MessageRow = memo(function MessageRow({
   message,
   badges,
@@ -248,13 +259,39 @@ const MessageRow = memo(function MessageRow({
   message: ChatMessage
   badges: ChatBadges | undefined
 }) {
+  const onReply = useContext(ReplyContext)
+  const canReply = onReply !== null && !message.deleted
+  // A finger cannot hover: it taps the message to be offered the button.
+  const [tapped, setTapped] = useState(false)
   return (
     <div
+      onPointerUp={(event) => {
+        if (event.pointerType === 'touch' && !(event.target as HTMLElement).closest('a, button')) {
+          setTapped((on) => !on)
+        }
+      }}
       className={cn(
-        'text-sm leading-[1.35rem] text-white/90 [overflow-wrap:anywhere]',
+        'group relative text-sm leading-[1.35rem] text-white/90 [overflow-wrap:anywhere]',
         message.mentionsMe && '-mx-2 rounded-xl bg-twitch-500/20 px-2 py-1.5',
       )}
     >
+      {canReply && (
+        <button
+          type="button"
+          aria-label={`Reply to ${message.name}`}
+          title="Reply"
+          onClick={() => {
+            setTapped(false)
+            onReply({ id: message.id, name: message.name, text: plainText(message) })
+          }}
+          className={cn(
+            'absolute -top-1.5 right-0 z-10 size-8 place-items-center rounded-full bg-[#2b2340] text-white shadow-[0_4px_14px_rgb(0_0_0/0.5)] hover:bg-twitch-600',
+            tapped ? 'grid' : 'hidden group-hover:grid',
+          )}
+        >
+          <Reply className="size-4" aria-hidden />
+        </button>
+      )}
       {message.replyTo && !message.deleted && (
         <p className="flex items-center gap-1.5 text-xs leading-4 text-ink-400">
           <Reply className="size-3 shrink-0" aria-hidden />
@@ -357,6 +394,8 @@ export function ChatPanel({
   const [lane, setLane] = useState<ChatLane>('all')
   const [options, setOptions] = useState(false)
   const items = snapshot.lanes[lane]
+  const account = useChatAccount()
+  const [reply, setReply] = useState<ReplyTarget | null>(null)
 
   return (
     <aside
@@ -420,6 +459,7 @@ export function ChatPanel({
             <ViewerName chat={chat} />
             <span className="block text-xs text-ink-400">Highlights messages that mention you.</span>
           </label>
+          {account.data?.login && <DisconnectChat login={account.data.login} />}
           {onUseTwitch && (
             <button
               type="button"
@@ -439,7 +479,9 @@ export function ChatPanel({
       )}
 
       {items.length > 0 ? (
-        <MessageList key={lane} feed={feed} items={items} lastSeq={snapshot.lastSeq} badges={badges} />
+        <ReplyContext.Provider value={account.data?.login ? setReply : null}>
+          <MessageList key={lane} feed={feed} items={items} lastSeq={snapshot.lastSeq} badges={badges} />
+        </ReplyContext.Provider>
       ) : (
         <div className="grid min-h-0 flex-1 place-items-center p-6 text-center text-sm text-ink-400">
           {lane === 'mentions' && !viewer ? (
@@ -463,15 +505,15 @@ export function ChatPanel({
 
       <div className="space-y-2 p-3 pt-2">
         <RoomNotes room={snapshot.room} />
-        <a
-          href={`https://www.twitch.tv/popout/${encodeURIComponent(feed.login)}/chat?popout=`}
-          target="_blank"
-          rel="noreferrer"
-          className="flex h-11 items-center justify-between gap-2 rounded-(--r-control) border border-white/14 bg-white/7 px-4 text-sm text-ink-300 transition-colors hover:bg-white/12 hover:text-white"
-        >
-          Send a message on Twitch
-          <ExternalLink className="size-4 shrink-0" aria-hidden />
-        </a>
+        <ChatComposer
+          login={feed.login}
+          reply={reply}
+          onReplyEnd={() => setReply(null)}
+          // The name to look out for, unless the viewer already gave one.
+          onConnected={(name) => {
+            if (!viewer) chat.setViewer(name)
+          }}
+        />
       </div>
     </aside>
   )

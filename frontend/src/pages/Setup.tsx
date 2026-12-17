@@ -160,8 +160,8 @@ export default function Setup() {
                       dev.twitch.tv/console/apps <ExternalLink className="inline size-3" />
                     </a>
                     . Set the client type to <strong>Confidential</strong> so you get a secret. Any
-                    OAuth redirect URL works (e.g. <code>https://localhost</code>) — FlinchTV only
-                    uses the client-credentials flow.
+                    OAuth redirect URL works (e.g. <code>https://localhost</code>) — FlinchTV never
+                    uses it.
                   </>
                 }
               />

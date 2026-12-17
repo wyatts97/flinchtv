@@ -1,6 +1,8 @@
 import type {
   Channel,
+  ChatAccount,
   ChatBadges,
+  ChatConnectCode,
   ConnectionTest,
   Dashboard,
   Diagnostics,
@@ -133,6 +135,12 @@ export const api = {
 
   watchInfo: (login: string) => request<WatchInfo>(`/api/watch/${encodeURIComponent(login)}`),
   chatBadges: (login: string) => request<ChatBadges>(`/api/watch/${encodeURIComponent(login)}/badges`),
+  chatAccount: () => request<ChatAccount>('/api/chat/account'),
+  chatConnect: () => post<ChatConnectCode>('/api/chat/connect'),
+  chatConnectPoll: () => post<{ status: 'pending' | 'connected' | 'expired' }>('/api/chat/connect/poll'),
+  chatDisconnect: () => request<void>('/api/chat/account', { method: 'DELETE' }),
+  sendChat: (payload: { channel: string; text: string; reply_to?: string }) =>
+    post<{ sent: boolean; reason: string | null }>('/api/chat/messages', payload),
   watchStatus: (login: string, mode: WatchMode) =>
     request<WatchStatus>(`/api/watch/${encodeURIComponent(login)}/status?mode=${mode}`),
 

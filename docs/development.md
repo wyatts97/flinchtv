@@ -20,12 +20,14 @@ backend/
       api_settings.py    settings, connection tests
       api_channels.py    channel CRUD + sync/publish/preview
       api_vods.py        VOD listing and per-VOD actions
+      api_chat.py        connecting a device's Twitch account, sending chat
       api_system.py      dashboard, jobs, logs, diagnostics, SSE feed
       tuner.py           M3U + XMLTV for Jellyfin's Live TV
       hls.py             HLS proxy, ad handling, hold segment, VOD redirects
       eventsub.py        Twitch webhook receiver
     services/
       twitch.py          Helix client + app-token lifecycle
+      chat_accounts.py   each device's Twitch sign-in, token renewal, sending
       resolver.py        streamlink/yt-dlp -> playable url, with caching
       hls.py             playlist rewriting + Twitch ad detection  <-- most tested
       adblock.py         backup-stream search: the recording, then other player types

@@ -21,6 +21,7 @@ FUNCTIONS = [
     tasks.publish_all,
     tasks.refresh_artwork,
     tasks.token_maintenance,
+    tasks.check_chat_accounts,
     tasks.prune_jobs,
 ]
 
@@ -35,6 +36,8 @@ CRON_JOBS = [
     cron(tasks.retention_sweep, hour={3}, minute={17}),
     cron(tasks.refresh_artwork, hour={4}, minute={23}),
     cron(tasks.token_maintenance, minute={31}),
+    # Twitch requires it: at startup, and every hour after that.
+    cron(tasks.check_chat_accounts, minute={43}, run_at_startup=True),
     cron(tasks.prune_eventsub_messages, hour={5}, minute={5}),
     cron(tasks.prune_jobs, hour={5}, minute={35}),
 ]

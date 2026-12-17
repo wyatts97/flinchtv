@@ -16,6 +16,7 @@ from app.ratelimit import limiter
 from app.routers import (
     api_auth,
     api_channels,
+    api_chat,
     api_debug,
     api_push,
     api_settings,
@@ -99,6 +100,7 @@ app.include_router(api_vods.router)
 app.include_router(api_system.router)
 app.include_router(api_debug.router)
 app.include_router(api_push.router)
+app.include_router(api_chat.router)
 app.include_router(watch.router)
 app.include_router(tuner.router)
 app.include_router(stream.router)

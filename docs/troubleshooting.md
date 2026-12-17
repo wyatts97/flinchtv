@@ -360,6 +360,25 @@ be told which site hosts it (`parent=`), and FlinchTV sends the hostname you ope
 accepts `localhost` and real domain names, but may refuse a bare IP address. Open FlinchTV through
 its domain name.
 
+## Sending chat messages does not work
+
+Chat can be read by anyone, but a message is sent as a Twitch account, and each browser or
+installed app connects its own with *Connect Twitch to chat*. Approve the code on Twitch, signed in
+as the account you want to write as. FlinchTV is only given permission to send chat messages. The
+sign-in is stored encrypted on the server, and only the device that made it can use it.
+
+- **There is only a *Send a message on Twitch* link:** FlinchTV has no Twitch Client ID and secret.
+  Add them under *Settings*. The *User OAuth token* there is for something else and cannot send chat.
+- **It asks to connect again:** the approval was withdrawn on Twitch (*Settings > Connections*), the
+  Twitch password changed, the browser's cookies were cleared, or the device was not used for 180
+  days. Losing `data/config/secret.key` disconnects every device.
+- **A message comes back with a reason under the box:** that is the channel's own rule, such as
+  followers-only or slow mode, or AutoMod. Your text is kept so you can try again.
+- **Commands** such as `/ban` or `/w` are not sent. Use Twitch for those. `/me` works.
+
+To disconnect a device, open the chat options on it and choose *Disconnect*. Disconnecting FlinchTV
+on Twitch's side disconnects every device that uses that account, within the hour.
+
 ## Push notifications do not arrive
 
 - *Enable notifications* is greyed out: the page isn't on HTTPS, or (on iPhone/iPad) you're
