@@ -37,6 +37,9 @@ const CHAT_DEFAULT_WIDTH = 340
 const COMPACT_QUERY = '(orientation: landscape) and (pointer: coarse) and (min-width: 640px)'
 const CHAT_COMPACT_WIDTH = 300
 
+// Tailwind's `lg`: from here up, chat is beside the player on any screen.
+const WIDE_QUERY = '(min-width: 64rem)'
+
 export default function Watch() {
   const { login } = useParams()
   return login ? <WatchChannel login={login.toLowerCase()} /> : <WatchIndex />
@@ -152,6 +155,8 @@ function WatchChannel({ login }: { login: string }) {
   const queryClient = useQueryClient()
   const { theater, setTheater, setImmersive } = useUiState()
   const compact = useMediaQuery(COMPACT_QUERY)
+  const wide = useMediaQuery(WIDE_QUERY)
+  const beside = compact || wide
   const [chat, setChat] = useState<'on' | 'off'>(() => readEnumPref(PREF.chat, 'on', ['on', 'off']))
   const [chatSource, setChatSource] = useState<'native' | 'twitch'>(() =>
     readEnumPref(PREF.chatSource, 'native', ['native', 'twitch']),
@@ -246,6 +251,9 @@ function WatchChannel({ login }: { login: string }) {
   const others = (channels.data ?? []).filter(
     (c) => c.is_live && c.enabled && c.live_enabled && c.twitch_login !== login,
   )
+  // Chat is as tall as the window and the player is not, so beside chat these go
+  // straight under the player, where there is room. Stacked, they go last.
+  const alsoLive = others.length > 0 && !theater && <AlsoLive channels={others} wrap={beside} />
   const chatClass = cn(
     'panel-surface rounded-(--r-card)',
     compact ? 'h-[calc(100dvh-var(--chrome-h))]' : 'h-[60vh] lg:h-[calc(100dvh-var(--chrome-h))]',
@@ -257,7 +265,7 @@ function WatchChannel({ login }: { login: string }) {
   const chromeHeight = compact ? (theater ? '1rem' : '4rem') : theater ? '4rem' : '7rem'
   const layoutVars = {
     '--chat-w': `${chatWidth}px`,
-    '--chrome-h': chromeHeight,
+    '--chrome-h': `calc(${chromeHeight} + var(--top-buffer))`,
     '--video-max': 'calc((100dvh - var(--chrome-h)) * 16 / 9)',
   } as CSSProperties
 
@@ -365,10 +373,18 @@ function WatchChannel({ login }: { login: string }) {
             />
           )}
           {channel.is_live && channel.title && <p className="text-sm text-ink-200">{channel.title}</p>}
+          {beside && alsoLive}
         </div>
 
         {chat === 'on' && (
-          <div className={cn('relative', compact ? 'sticky top-2 self-start' : 'lg:sticky lg:top-6 lg:self-start')}>
+          <div
+            className={cn(
+              'relative',
+              compact
+                ? 'sticky top-[calc(0.5rem+var(--top-buffer))] self-start'
+                : 'lg:sticky lg:top-[calc(1.5rem+var(--top-buffer))] lg:self-start',
+            )}
+          >
             <ChatResizer
               width={chatWidth}
               onChange={dragChatWidth}
@@ -397,36 +413,49 @@ function WatchChannel({ login }: { login: string }) {
         )}
       </div>
 
-      {others.length > 0 && !theater && (
-        <div>
-          <h2 className="mb-2 text-sm font-medium text-ink-300">Also live</h2>
-          <div className="flex gap-3 overflow-x-auto pb-2">
-            {others.map((c) => (
-              <Link
-                key={c.id}
-                to={`/watch/${c.twitch_login}`}
-                className="group card-surface w-56 shrink-0 overflow-hidden hover:border-twitch-500/60"
-              >
-                <div className="relative">
-                  <img
-                    {...previewImage(`/api/channels/${c.id}/thumbnail`, '224px')}
-                    alt=""
-                    className="aspect-video w-full bg-ink-800 object-cover"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                  <PlayOverlay />
-                </div>
-                <div className="p-2.5">
-                  <p className="truncate text-[13px] font-semibold text-white">{c.display_name}</p>
-                  <p className="truncate text-xs text-ink-400">{c.live_game ?? c.live_title ?? ''}</p>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
+      {!beside && alsoLive}
     </div>
+  )
+}
+
+/** The other streams to switch to: in rows that fill the space, or one to swipe. */
+function AlsoLive({ channels, wrap }: { channels: Channel[]; wrap: boolean }) {
+  return (
+    <section aria-label="Also live" className={cn(wrap && 'pt-1')}>
+      <h2 className="mb-2 text-sm font-medium text-ink-300">Also live</h2>
+      <div
+        className={cn(
+          'gap-3',
+          wrap ? 'grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))]' : 'flex overflow-x-auto pb-2',
+        )}
+      >
+        {channels.map((c) => (
+          <Link
+            key={c.id}
+            to={`/watch/${c.twitch_login}`}
+            className={cn(
+              'group card-surface overflow-hidden hover:border-twitch-500/60',
+              wrap ? 'min-w-0' : 'w-56 shrink-0',
+            )}
+          >
+            <div className="relative">
+              <img
+                {...previewImage(`/api/channels/${c.id}/thumbnail`, wrap ? '300px' : '224px')}
+                alt=""
+                className="aspect-video w-full bg-ink-800 object-cover"
+                loading="lazy"
+                decoding="async"
+              />
+              <PlayOverlay />
+            </div>
+            <div className="p-2.5">
+              <p className="truncate text-[13px] font-semibold text-white">{c.display_name}</p>
+              <p className="truncate text-xs text-ink-400">{c.live_game ?? c.live_title ?? ''}</p>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </section>
   )
 }
 

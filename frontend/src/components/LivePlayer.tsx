@@ -22,7 +22,7 @@ import {
 } from 'lucide-react'
 import { api, watchPlaylistUrl } from '@/lib/api'
 import { PREF, readEnumPref, readPref, writePref } from '@/lib/prefs'
-import { isIos } from '@/lib/push'
+import { isIos, isIpad } from '@/lib/push'
 import type { WatchMode } from '@/lib/types'
 
 // Full quality, with ad breaks switched to a clean copy of the stream. The
@@ -202,7 +202,10 @@ export const LivePlayer = memo(function LivePlayer({
   const [volume, setVolume] = useState<number>(() => readPref(PREF.volume, 1))
   const [needsUnmute, setNeedsUnmute] = useState(false)
   const [height, setHeight] = useState<number | null>(null)
-  const [fullscreen, setFullscreen] = useState(false)
+  const [nativeFullscreen, setNativeFullscreen] = useState(false)
+  // Filling the app's window instead (see toggleFullscreen).
+  const [filling, setFilling] = useState(false)
+  const fullscreen = nativeFullscreen || filling
   const [controlsVisible, setControlsVisible] = useState(true)
   // Follows the page's chat until the viewer picks something for full screen.
   const [chatPick, setChatPick] = useState<FullscreenChat | null>(() => {
@@ -634,10 +637,20 @@ export const LivePlayer = memo(function LivePlayer({
 
   // ------------------------------------------------------------ fullscreen
   useEffect(() => {
-    const onChange = () => setFullscreen(document.fullscreenElement === containerRef.current)
+    const onChange = () => setNativeFullscreen(document.fullscreenElement === containerRef.current)
     document.addEventListener('fullscreenchange', onChange)
     return () => document.removeEventListener('fullscreenchange', onChange)
   }, [])
+  // The page behind must not scroll while the player covers it.
+  useEffect(() => {
+    if (!filling) return
+    const root = document.documentElement
+    const before = root.style.overflow
+    root.style.overflow = 'hidden'
+    return () => {
+      root.style.overflow = before
+    }
+  }, [filling])
 
   // ------------------------------------------------------------- actions
   const play = useCallback(() => {
@@ -734,17 +747,27 @@ export const LivePlayer = memo(function LivePlayer({
     if (video && edge) video.currentTime = edge
   }, [])
 
+  // An iPad app opened from the home screen can only put a bare video in full
+  // screen, in Apple's player: no chat, none of our controls. There is no
+  // browser around it either, so filling its window comes to the same thing with
+  // both. An iPhone keeps Apple's player, which turns the picture sideways.
   const toggleFullscreen = useCallback(() => {
     const container = containerRef.current
     const video = videoRef.current as WebkitVideo | null
-    if (document.fullscreenElement) {
+    if (filling) {
+      setFilling(false)
+    } else if (document.fullscreenElement) {
       void document.exitFullscreen()
-    } else if (container?.requestFullscreen) {
-      void container.requestFullscreen()
+    } else if (container?.requestFullscreen && document.fullscreenEnabled) {
+      container.requestFullscreen().catch(() => {
+        if (isIpad()) setFilling(true)
+      })
+    } else if (isIpad()) {
+      setFilling(true)
     } else {
       video?.webkitEnterFullscreen?.()
     }
-  }, [])
+  }, [filling])
 
   const toggleTheater = useCallback(() => setTheater(!theater), [setTheater, theater])
 
@@ -795,6 +818,9 @@ export const LivePlayer = memo(function LivePlayer({
           break
         case 'f':
           toggleFullscreen()
+          break
+        case 'escape':
+          setFilling(false)
           break
         case 't':
           toggleTheater()
@@ -869,13 +895,15 @@ export const LivePlayer = memo(function LivePlayer({
     <div
       ref={containerRef}
       className={cn(
-        'flex aspect-video w-full overflow-hidden bg-black',
+        'flex overflow-hidden bg-black',
+        // `m-0!`: the column it sits in spaces its children with margins.
+        filling ? 'fixed inset-0 z-50 m-0! pt-(--top-buffer)' : 'aspect-video w-full',
         fullscreen
           ? 'rounded-none'
           : 'rounded-(--r-card) glass:shadow-[0_30px_80px_rgb(0_0_0/0.45),inset_0_0_0_1px_rgb(255_255_255/0.1)]',
         // Theater fills the window rather than overflowing it: the aspect ratio
         // still drives the width, but never past the viewport height.
-        theater && 'mx-auto max-h-[calc(100vh-2rem)] w-auto max-w-full rounded-none',
+        theater && !filling && 'mx-auto max-h-[calc(100vh-2rem-var(--top-buffer))] w-auto max-w-full rounded-none',
       )}
     >
       <div

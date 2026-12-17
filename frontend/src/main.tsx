@@ -5,7 +5,7 @@ import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-qu
 import { Toaster } from 'sonner'
 import App from './App'
 import { ApiError } from './lib/api'
-import { registerServiceWorker } from './lib/push'
+import { isIos, isStandalone, registerServiceWorker } from './lib/push'
 import './index.css'
 
 const queryClient = new QueryClient({
@@ -35,6 +35,9 @@ const queryClient = new QueryClient({
 
 registerServiceWorker()
 
+// Opened from an iPhone's or iPad's home screen (see --top-buffer in index.css).
+if (isIos() && isStandalone()) document.documentElement.dataset.iosApp = ''
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
@@ -45,6 +48,8 @@ createRoot(document.getElementById('root')!).render(
           // Not bottom-right: that is exactly where the player's controls live,
           // and a toast landing on the fullscreen button is a trap.
           position="top-right"
+          offset={{ top: 'calc(24px + var(--top-buffer))' }}
+          mobileOffset={{ top: 'calc(16px + var(--top-buffer))' }}
           toastOptions={{
             style: {
               background: '#12141c',

@@ -348,6 +348,10 @@ not reach that service: allow `7tv.io` and `cdn.7tv.app`, `api.betterttv.net` an
 *7TV, BTTV and FFZ emotes* is off in the chat options, which each device keeps for itself. An
 emote that only one person has, such as a 7TV personal emote, is always a word.
 
+In full screen, chat shows over the picture on computers and on an iPad, where the player fills the
+app's window if the browser's own full screen is not available. An iPhone only has Apple's video
+player for full screen, which cannot show chat.
+
 Messages from before you opened the page are not shown; Twitch only sends new ones. If there are
 icons instead of badge pictures, check the Twitch credentials under *Settings*, which fetch them.
 

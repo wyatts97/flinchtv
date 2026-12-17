@@ -95,13 +95,16 @@ export function Layout({
         Skip to content
       </a>
 
+      {/* Home-screen app on iOS only: see .top-strip in index.css. */}
+      <div className="top-strip" aria-hidden />
+
       {/* Sidebar: expanded, or collapsed to an icon rail. Theater and
           immersive modes slide it out of the way entirely. */}
       <aside
         aria-label="Main navigation"
         style={{ width }}
         className={cn(
-          'panel-surface fixed top-(--sidebar-gap) bottom-(--sidebar-gap) left-(--sidebar-gap) z-30 hidden flex-col rounded-(--r-panel) py-5 transition-[width,transform] duration-200 lg:flex',
+          'panel-surface fixed top-[calc(var(--sidebar-gap)+var(--top-buffer))] bottom-(--sidebar-gap) left-(--sidebar-gap) z-30 hidden flex-col rounded-(--r-panel) py-5 transition-[width,transform] duration-200 lg:flex',
           'simple:border-y-0 simple:border-l-0',
           rail ? 'px-2' : 'px-3',
           navHidden && '-translate-x-[calc(100%+var(--sidebar-gap))]',
@@ -132,7 +135,7 @@ export function Layout({
           <aside
             ref={drawerRef}
             aria-label="Main navigation"
-            className="panel-surface absolute inset-y-0 left-0 flex w-64 flex-col px-3 py-5 simple:border-y-0 simple:border-l-0 glass:inset-y-2 glass:left-2 glass:rounded-(--r-panel)"
+            className="panel-surface absolute inset-y-0 left-0 flex w-64 flex-col px-3 pt-[calc(1.25rem+var(--top-buffer))] pb-5 simple:border-y-0 simple:border-l-0 glass:inset-y-2 glass:left-2 glass:rounded-(--r-panel)"
           >
             <div className="flex items-center justify-between">
               <Brand />
@@ -159,9 +162,15 @@ export function Layout({
       )}
 
       {/* Content */}
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-[var(--sidebar-w)]">
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 flex-col lg:pl-[var(--sidebar-w)]',
+          // Where the mobile header is showing, it makes this room itself.
+          navHidden ? 'pt-(--top-buffer)' : 'lg:pt-(--top-buffer)',
+        )}
+      >
         {!navHidden && (
-          <header className="panel-surface sticky top-0 z-30 flex items-center gap-3 border-x-0 border-t-0 px-4 py-3 simple:bg-ink-950/85 simple:backdrop-blur lg:hidden">
+          <header className="panel-surface sticky top-0 z-30 flex items-center gap-3 border-x-0 border-t-0 px-4 pt-[calc(0.75rem+var(--top-buffer))] pb-3 simple:bg-ink-950/85 simple:backdrop-blur lg:hidden">
             <Button
               variant="ghost"
               size="icon"
