@@ -37,6 +37,10 @@
   <a href="#contributing">Contributing</a>
 </p>
 
+<p align="center">
+  <img src="docs/images/hero.webp" width="900" alt="FlinchTV playing a live channel with chat beside it and an ad break being skipped, next to the home screen on a phone" />
+</p>
+
 ---
 
 ## About
