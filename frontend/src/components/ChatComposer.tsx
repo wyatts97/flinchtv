@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Loader2, MessageSquare, Reply, SendHorizontal, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { EmoteButton, EmotePicker } from '@/components/ChatEmotes'
 import { api, ApiError } from '@/lib/api'
+import { choosePicks, chooseWheel, countUse, insertEmote, readUse, type PickEmote } from '@/lib/emotePicks'
+import { loadPopularEmotes, type EmoteMap } from '@/lib/emotes'
+import { PREF, readPref, writePref } from '@/lib/prefs'
 import type { ChatConnectCode } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -31,11 +35,17 @@ export function useChatAccount() {
 
 export function ChatComposer({
   login,
+  emotes,
+  serviceEmotes,
   reply,
   onReplyEnd,
   onConnected,
 }: {
   login: string
+  /** What works in this channel, besides Twitch's own. */
+  emotes: EmoteMap
+  /** Whether 7TV, BTTV and FFZ may be asked for any. */
+  serviceEmotes: boolean
   reply: ReplyTarget | null
   onReplyEnd: () => void
   onConnected: (name: string) => void
@@ -46,7 +56,16 @@ export function ChatComposer({
   const code = connect.data
 
   if (account.data?.login) {
-    return <MessageBox login={login} me={account.data.login} reply={reply} onReplyEnd={onReplyEnd} />
+    return (
+      <MessageBox
+        login={login}
+        me={account.data.login}
+        emotes={emotes}
+        serviceEmotes={serviceEmotes}
+        reply={reply}
+        onReplyEnd={onReplyEnd}
+      />
+    )
   }
   // Nothing to connect with, or no telling: Twitch's own page always works.
   if (!account.data?.available) {
@@ -242,14 +261,20 @@ export function DisconnectChat({ login }: { login: string }) {
 
 /* ----------------------------------------------------------------- writing */
 
+const NONE: PickEmote[] = []
+
 function MessageBox({
   login,
   me,
+  emotes,
+  serviceEmotes,
   reply,
   onReplyEnd,
 }: {
   login: string
   me: string
+  emotes: EmoteMap
+  serviceEmotes: boolean
   reply: ReplyTarget | null
   onReplyEnd: () => void
 }) {
@@ -257,10 +282,53 @@ function MessageBox({
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const box = useRef<HTMLTextAreaElement>(null)
+  const [picking, setPicking] = useState(false)
+  const [use, setUse] = useState(readUse)
+  const caret = useRef<number | null>(null)
 
   useEffect(() => {
     if (reply) box.current?.focus()
   }, [reply])
+
+  const popular = useQuery({
+    queryKey: ['popular-emotes'],
+    queryFn: loadPopularEmotes,
+    enabled: serviceEmotes,
+    staleTime: 24 * 60 * 60_000,
+    gcTime: Infinity,
+    retry: 1,
+  })
+  const popularEmotes = (serviceEmotes && popular.data) || NONE
+  const picks = useMemo(() => choosePicks(use, popularEmotes, emotes), [use, popularEmotes, emotes])
+
+  const wheelEmotes = () => {
+    const wheel = chooseWheel(picks, emotes, readPref<string[]>(PREF.chatWheel, []))
+    writePref(PREF.chatWheel, wheel.map((emote) => emote.name))
+    return wheel
+  }
+
+  const pick = useCallback((name: string, touch: boolean) => {
+    const element = box.current
+    if (!element) return
+    const next = insertEmote(element.value, element.selectionStart, element.selectionEnd, name)
+    if (next.text.length > MAX_LENGTH) return
+    setDraft(next.text)
+    setProblem(null)
+    // A finger that was not typing did not ask for the keyboard.
+    if (!touch) element.focus()
+    caret.current = next.caret
+  }, [])
+  const stopPicking = useCallback(() => {
+    setPicking(false)
+    box.current?.focus()
+  }, [])
+
+  // React puts the cursor at the end when it changes the text.
+  useLayoutEffect(() => {
+    const at = caret.current
+    caret.current = null
+    if (at !== null && document.activeElement === box.current) box.current?.setSelectionRange(at, at)
+  }, [draft])
 
   const send = useMutation({
     mutationFn: (message: { text: string; replyTo?: string }) =>
@@ -274,6 +342,7 @@ function MessageBox({
     // message itself turns up in the list when Twitch sends it to everyone.
     setDraft('')
     setProblem(null)
+    setPicking(false)
     onReplyEnd()
     const failed = (why: string) => {
       setProblem(why)
@@ -283,7 +352,8 @@ function MessageBox({
       { text, replyTo: reply?.id },
       {
         onSuccess: (result) => {
-          if (!result.sent) failed(result.reason ?? 'Twitch did not post the message.')
+          if (result.sent) setUse((current) => countUse(current, text, emotes))
+          else failed(result.reason ?? 'Twitch did not post the message.')
         },
         onError: (error) => {
           failed(error instanceof ApiError ? error.message : 'No connection. Your message was kept.')
@@ -305,6 +375,9 @@ function MessageBox({
       }}
       className="space-y-1.5"
     >
+      {picking && (
+        <EmotePicker picks={picks} serviceEmotes={serviceEmotes} onPick={pick} onClose={stopPicking} />
+      )}
       {reply && (
         <div className="flex items-center gap-2 rounded-xl bg-white/7 py-1 pr-1 pl-3 text-xs text-ink-300">
           <Reply className="size-3.5 shrink-0" aria-hidden />
@@ -345,6 +418,12 @@ function MessageBox({
           autoComplete="off"
           // Below 16px, an iPad zooms the whole page in on focus.
           className="field-sizing-content max-h-28 min-h-9 min-w-0 flex-1 resize-none bg-transparent py-2 text-sm leading-5 text-white outline-none placeholder:truncate placeholder:text-ink-400 focus-visible:ring-0 focus-visible:ring-offset-0 pointer-coarse:text-base"
+        />
+        <EmoteButton
+          open={picking}
+          onToggle={() => setPicking((open) => !open)}
+          wheelEmotes={wheelEmotes}
+          onPick={pick}
         />
         <button
           type="submit"

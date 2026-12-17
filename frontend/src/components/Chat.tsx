@@ -507,6 +507,8 @@ export function ChatPanel({
         <RoomNotes room={snapshot.room} />
         <ChatComposer
           login={feed.login}
+          emotes={feed.getEmotes()}
+          serviceEmotes={chat.serviceEmotes}
           reply={reply}
           onReplyEnd={() => setReply(null)}
           // The name to look out for, unless the viewer already gave one.

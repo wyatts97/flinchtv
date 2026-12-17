@@ -350,6 +350,11 @@ export class ChatFeed {
     else this.emotes = new Map()
   }
 
+  /** The 7TV, BTTV and FFZ emotes that work in this channel. A new map when they change. */
+  getEmotes(): EmoteMap {
+    return this.emotes
+  }
+
   getSnapshot = (): ChatSnapshot => this.snapshot
 
   subscribe = (listener: () => void): (() => void) => {

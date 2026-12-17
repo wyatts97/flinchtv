@@ -20,6 +20,8 @@ export const PREF = {
   chatName: `${PREFIX}player.chatName`,
   chatFold: `${PREFIX}player.chatFold`,
   chatEmotes: `${PREFIX}player.chatEmotes`,
+  chatEmoteUse: `${PREFIX}player.chatEmoteUse`,
+  chatWheel: `${PREFIX}player.chatWheel`,
   muted: `${PREFIX}player.muted`,
   volume: `${PREFIX}player.volume`,
 } as const

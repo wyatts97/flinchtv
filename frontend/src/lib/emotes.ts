@@ -34,8 +34,9 @@ function emoteId(service: Service, id: string | number, animated: boolean, small
 }
 
 /** A channel that never used the service is a 404, which is an answer: no emotes. */
-async function getJson<T>(url: string): Promise<T | null> {
+async function getJson<T>(url: string, init?: RequestInit): Promise<T | null> {
   const response = await fetch(url, {
+    ...init,
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -147,6 +148,35 @@ export async function loadServiceEmotes(roomId: string): Promise<LoadedEmotes> {
     if (answer.status === 'fulfilled') for (const [word, emote] of answer.value) emotes.set(word, emote)
   }
   return { emotes, complete: answers.every((answer) => answer.status === 'fulfilled') }
+}
+
+const POPULAR_QUERY = `{
+  emotes(query: "", page: 1, limit: 100, sort: {value: "popularity", order: DESCENDING}, filter: {category: TOP}) {
+    items { id name listed animated flags }
+  }
+}`
+
+/** What people use the most across all of 7TV, whether or not a channel has them. */
+export async function loadPopularEmotes(): Promise<{ id: string; name: string }[]> {
+  const answer = await getJson<{
+    data?: {
+      emotes?: { items?: { id: string; name: string; listed: boolean; animated: boolean; flags: number }[] }
+    } | null
+  }>('https://7tv.io/v3/gql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: POPULAR_QUERY }),
+  })
+  const items = answer?.data?.emotes?.items
+  if (!items) throw new Error('7TV did not say which emotes are popular')
+  const named = new Map<string, { id: string; name: string }>()
+  for (const { id, name, listed, animated, flags } of items) {
+    // Two emotes may share a name; the more popular one came first.
+    if (listed && (flags & SEVEN_OVER) === 0 && !named.has(name)) {
+      named.set(name, { id: emoteId('7tv', id, animated), name })
+    }
+  }
+  return [...named.values()]
 }
 
 /* ---------------------------------------------------------------- pictures */

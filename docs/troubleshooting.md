@@ -374,6 +374,9 @@ sign-in is stored encrypted on the server, and only the device that made it can 
   days. Losing `data/config/secret.key` disconnects every device.
 - **A message comes back with a reason under the box:** that is the channel's own rule, such as
   followers-only or slow mode, or AutoMod. Your text is kept so you can try again.
+- **An emote was sent as a plain word:** 7TV, BTTV and FFZ emotes are pictures only in channels that
+  have added them. The emote wheel offers only what works in the channel you are in; the emote list
+  shows the rest faded, at the end. Your most used emotes are remembered by each device.
 - **Commands** such as `/ban` or `/w` are not sent. Use Twitch for those. `/me` works.
 
 To disconnect a device, open the chat options on it and choose *Disconnect*. Disconnecting FlinchTV

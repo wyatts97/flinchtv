@@ -194,6 +194,13 @@
   backdrop-filter: var(--panel-blur);
 }
 
+@keyframes wheel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
 @keyframes pulse-live {
   0%,
   100% {
