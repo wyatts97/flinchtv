@@ -97,25 +97,11 @@
 /*
   From version 26, iOS and iPadOS blur the top edge of an app opened from the
   home screen, past the status bar and over whatever the page has there. The
-  page keeps its first row clear of that. The solid strip is the other half:
-  WebKit leaves the blur out when a full-width, opaque, fixed box more than 10px
-  tall is at the top, and colours the status bar like it instead.
+  page keeps its first row clear of that. A solid bar fixed to the top would
+  remove the blur altogether, but it cuts across the page's own background.
 */
 [data-ios-app] {
   --top-buffer: 1.75rem;
-}
-
-.top-strip {
-  display: none;
-}
-
-[data-ios-app] .top-strip {
-  display: block;
-  position: fixed;
-  inset: 0 0 auto;
-  z-index: 35;
-  height: 0.75rem;
-  background-color: var(--page-base);
 }
 
 /* "Reduce transparency" asks for exactly what glass takes away. */

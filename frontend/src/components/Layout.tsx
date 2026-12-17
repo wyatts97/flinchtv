@@ -95,9 +95,6 @@ export function Layout({
         Skip to content
       </a>
 
-      {/* Home-screen app on iOS only: see .top-strip in index.css. */}
-      <div className="top-strip" aria-hidden />
-
       {/* Sidebar: expanded, or collapsed to an icon rail. Theater and
           immersive modes slide it out of the way entirely. */}
       <aside
