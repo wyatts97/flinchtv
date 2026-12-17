@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
 from app.models import Channel, SeasonScheme, Settings, Vod, VodMode, VodState
 from app.services.resolver import PLAYER_TYPES, resolve_player_type
 from app.services.tuner import LIVE_DELIVERIES, resolve_live_delivery
+from app.util import iso_z
+
+# Stored without a time zone, which a browser takes to mean its own.
+UtcTime = Annotated[datetime, PlainSerializer(iso_z, return_type=str, when_used="json")]
 
 
 class LoginRequest(BaseModel):
@@ -150,9 +154,9 @@ class ChannelOut(BaseModel):
     live_title: str | None
     live_game: str | None
     live_viewers: int | None
-    live_started_at: datetime | None
+    live_started_at: UtcTime | None
     live_thumbnail_url: str | None
-    last_vod_sync_at: datetime | None
+    last_vod_sync_at: UtcTime | None
     last_error: str | None
     tvg_id: str
     stream_url: str
@@ -208,7 +212,7 @@ class VodOut(BaseModel):
     title: str
     url: str
     thumbnail_url: str | None
-    published_at: datetime
+    published_at: UtcTime
     duration_s: int | None
     season: int
     episode: int
@@ -319,5 +323,5 @@ class PushSubscriptionOut(BaseModel):
     endpoint: str
     label: str | None
     failure_count: int
-    created_at: datetime
-    last_success_at: datetime | None
+    created_at: UtcTime
+    last_success_at: UtcTime | None

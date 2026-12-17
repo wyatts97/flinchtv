@@ -21,7 +21,7 @@ import {
 import { PREF, readEnumPref, readPref, writePref } from '@/lib/prefs'
 import { useUiState } from '@/lib/uiState'
 import { useMediaQuery } from '@/lib/useMediaQuery'
-import { cn, formatNumber, formatUptime } from '@/lib/utils'
+import { cn, formatCompact, formatNumber, formatUptime } from '@/lib/utils'
 
 // Wide enough for chat to read comfortably, narrow enough to leave the
 // player the majority of a laptop screen.
@@ -379,7 +379,8 @@ function WatchChannel({ login }: { login: string }) {
         {chat === 'on' && (
           <div
             className={cn(
-              'relative',
+              // Or one long line in chat makes a phone's whole page as wide as it.
+              'relative min-w-0',
               compact
                 ? 'sticky top-[calc(0.5rem+var(--top-buffer))] self-start'
                 : 'lg:sticky lg:top-[calc(1.5rem+var(--top-buffer))] lg:self-start',
@@ -421,41 +422,86 @@ function WatchChannel({ login }: { login: string }) {
 /** The other streams to switch to: in rows that fill the space, or one to swipe. */
 function AlsoLive({ channels, wrap }: { channels: Channel[]; wrap: boolean }) {
   return (
-    <section aria-label="Also live" className={cn(wrap && 'pt-1')}>
-      <h2 className="mb-2 text-sm font-medium text-ink-300">Also live</h2>
+    <section aria-label="Also live" className={cn(wrap && 'pt-2')}>
+      <h2 className="mb-2.5 text-sm font-semibold text-ink-200">Also live</h2>
       <div
         className={cn(
           'gap-3',
-          wrap ? 'grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))]' : 'flex overflow-x-auto pb-2',
+          wrap ? 'grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]' : 'flex overflow-x-auto pb-2',
         )}
       >
-        {channels.map((c) => (
-          <Link
-            key={c.id}
-            to={`/watch/${c.twitch_login}`}
-            className={cn(
-              'group card-surface overflow-hidden hover:border-twitch-500/60',
-              wrap ? 'min-w-0' : 'w-56 shrink-0',
-            )}
-          >
-            <div className="relative">
-              <img
-                {...previewImage(`/api/channels/${c.id}/thumbnail`, wrap ? '300px' : '224px')}
-                alt=""
-                className="aspect-video w-full bg-ink-800 object-cover"
-                loading="lazy"
-                decoding="async"
-              />
-              <PlayOverlay />
-            </div>
-            <div className="p-2.5">
-              <p className="truncate text-[13px] font-semibold text-white">{c.display_name}</p>
-              <p className="truncate text-xs text-ink-400">{c.live_game ?? c.live_title ?? ''}</p>
-            </div>
-          </Link>
+        {channels.map((channel) => (
+          <AlsoLiveCard key={channel.id} channel={channel} className={wrap ? 'min-w-0' : 'w-56 shrink-0'} />
         ))}
       </div>
     </section>
+  )
+}
+
+/** All on the picture, so a card takes no more room than the stream's preview. */
+function AlsoLiveCard({ channel, className }: { channel: Channel; className?: string }) {
+  return (
+    <Link
+      to={`/watch/${channel.twitch_login}`}
+      title={channel.live_title ?? undefined}
+      className={cn(
+        'group card-surface relative block overflow-hidden transition-colors hover:border-twitch-500/60',
+        className,
+      )}
+    >
+      <img
+        {...previewImage(`/api/channels/${channel.id}/thumbnail`, '300px')}
+        alt=""
+        className="aspect-video w-full bg-ink-800 object-cover"
+        loading="lazy"
+        decoding="async"
+      />
+      <span className="absolute inset-x-0 top-1/3 bottom-0 bg-linear-to-t from-[#06040e]/90 to-transparent" aria-hidden />
+      <PlayOverlay />
+      {channel.live_viewers !== null && (
+        <span className="absolute top-2 left-2 flex items-center gap-1.5 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">
+          <span className="size-1.5 rounded-full bg-[#ff4656]" aria-hidden />
+          {formatCompact(channel.live_viewers)}
+          <span className="sr-only">viewers</span>
+        </span>
+      )}
+      {channel.live_game && (
+        <CategoryArt key={channel.live_game} channelId={channel.id} name={channel.live_game} />
+      )}
+      <span className="absolute inset-x-2.5 bottom-2.5 flex items-center gap-2.5">
+        <img
+          src={`/api/channels/${channel.id}/avatar`}
+          alt=""
+          className="size-8 shrink-0 rounded-full bg-ink-700 object-cover ring-2 ring-[#d22c3c]"
+          loading="lazy"
+          decoding="async"
+        />
+        <span className="min-w-0 flex-1 [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">
+          <span className="block truncate text-[13px] leading-[1.125rem] font-semibold text-white">
+            {channel.display_name}
+          </span>
+          {channel.live_game && (
+            <span className="block truncate text-xs leading-4 text-white/85">{channel.live_game}</span>
+          )}
+        </span>
+      </span>
+    </Link>
+  )
+}
+
+/** The category's box art in the card's corner. Nothing for one that has none: its name is there too. */
+function CategoryArt({ channelId, name }: { channelId: number; name: string }) {
+  const [missing, setMissing] = useState(false)
+  if (missing) return null
+  return (
+    <img
+      src={`/api/channels/${channelId}/category?name=${encodeURIComponent(name)}`}
+      alt=""
+      onError={() => setMissing(true)}
+      className="absolute top-2 right-2 h-9 w-[27px] rounded-[5px] object-cover shadow-[0_2px_10px_rgb(0_0_0/0.7)] ring-[1.5px] ring-white/70"
+      loading="lazy"
+      decoding="async"
+    />
   )
 }
 

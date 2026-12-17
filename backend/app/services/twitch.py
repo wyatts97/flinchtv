@@ -274,6 +274,12 @@ class TwitchClient:
         payload = await self._request("GET", "/games", params=[("id", g) for g in ids])
         return payload.get("data", [])
 
+    async def get_game(self, name: str) -> dict[str, Any] | None:
+        """A category by its exact name, as streams give it."""
+        payload = await self._request("GET", "/games", params={"name": name})
+        data = payload.get("data", [])
+        return data[0] if data else None
+
     async def get_chat_badges(self, broadcaster_id: str | None = None) -> list[dict[str, Any]]:
         """One channel's own chat badges, or the ones every channel has."""
         if broadcaster_id is None:

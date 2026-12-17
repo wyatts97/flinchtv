@@ -63,6 +63,13 @@ export function formatNumber(value: number | null | undefined): string {
   return value.toLocaleString()
 }
 
+const COMPACT = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
+
+/** 36.7K, for where the exact number would not fit or matter. */
+export function formatCompact(value: number): string {
+  return COMPACT.format(value)
+}
+
 export function episodeTag(season: number, episode: number): string {
   return `S${String(season).padStart(2, '0')}E${String(episode).padStart(4, '0')}`
 }

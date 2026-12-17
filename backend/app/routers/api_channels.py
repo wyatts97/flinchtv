@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from typing import Annotated
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -13,10 +14,11 @@ from app.logging_conf import get_logger
 from app.models import Channel, EventLog, EventSubSubscription, StreamSession, Vod, VodMode
 from app.schemas import ChannelCreate, ChannelOut, ChannelUpdate, VodOut
 from app.security import AdminUser
+from app.services import category_art, images, library, tuner, vods
 from app.services import channels as channel_service
-from app.services import images, library, tuner, vods
 from app.services.channels import ChannelError
 from app.services.settings_store import ResolvedSettings, get_settings
+from app.services.twitch import TwitchError
 from app.util import sanitize_filename, thumbnail_at, twitch_thumbnail, utcnow
 from app.worker.queue import enqueue
 
@@ -290,6 +292,33 @@ async def channel_thumbnail(
         return Response(content, media_type=media_type, headers={"Cache-Control": "max-age=30"})
 
     return entry.response(request, max_age=30)
+
+
+@router.get("/{channel_id}/category", response_class=Response)
+async def channel_category(
+    channel_id: int,
+    request: Request,
+    _user: AdminUser,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> Response:
+    """Box art of what the channel is streaming. A 404 where there is none.
+
+    No placeholder: the page shows the category's name either way.
+    """
+    channel = await channel_service.get_channel(session, channel_id)
+    settings = await get_settings(session)
+    await session.close()
+    url = None
+    if channel is not None and channel.live_game and settings.twitch_configured:
+        try:
+            url = await category_art.url_for(settings, channel.live_game)
+        except (TwitchError, httpx.HTTPError) as exc:
+            log.warning("could not look up a category", name=channel.live_game, error=str(exc))
+    entry = await images.get_image(f"category:{url}", url, ttl=images.CATEGORY_TTL)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="No picture for this category")
+    # The page puts the category's name in the url, so a new one is a new url.
+    return entry.response(request, max_age=24 * 3600)
 
 
 @router.get("/{channel_id}/avatar", response_class=Response)

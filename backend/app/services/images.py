@@ -35,6 +35,7 @@ log = get_logger(__name__)
 
 AVATAR_TTL = 6 * 60 * 60.0
 PREVIEW_TTL = 60.0
+CATEGORY_TTL = 24 * 60 * 60.0
 # How long a cached image may still be served after its TTL when upstream is
 # failing. A slightly stale preview beats a hole in the page.
 STALE_GRACE = 30 * 60.0

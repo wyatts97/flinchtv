@@ -27,6 +27,7 @@ backend/
       eventsub.py        Twitch webhook receiver
     services/
       twitch.py          Helix client + app-token lifecycle
+      category_art.py    box art for the category a channel is streaming
       chat_accounts.py   each device's Twitch sign-in, token renewal, sending
       resolver.py        streamlink/yt-dlp -> playable url, with caching
       hls.py             playlist rewriting + Twitch ad detection  <-- most tested
