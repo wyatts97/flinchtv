@@ -9,8 +9,9 @@ from httpx import ASGITransport
 from app.models import Channel, Settings
 from app.routers import hls as hls_router
 from app.routers import watch as watch_router
-from app.services import resolver, stream_session
+from app.services import chat_badges, resolver, stream_session
 from app.services.settings_store import ResolvedSettings
+from app.services.twitch import TwitchClient, TwitchError
 
 BASE_URL = "http://testserver"
 SETUP_PAYLOAD = {
@@ -184,3 +185,63 @@ async def test_pieces_of_a_recording_come_through_us(client, monkeypatch):
     assert (await client.get(elsewhere)).status_code == 403, "an open relay"
     client.cookies.clear()
     assert (await client.get(rewrite(piece))).status_code == 401
+
+
+# ------------------------------------------------------------------ chat badges
+def _badge_set(set_id: str, *versions: tuple[str, str]) -> dict:
+    return {
+        "set_id": set_id,
+        "versions": [
+            {"id": vid, "title": title, "image_url_2x": f"https://cdn/{set_id}-{title}"}
+            for vid, title in versions
+        ],
+    }
+
+
+@pytest.fixture
+def helix(monkeypatch: pytest.MonkeyPatch):
+    calls: list[str | None] = []
+
+    async def fake(self, broadcaster_id: str | None = None):
+        calls.append(broadcaster_id)
+        if broadcaster_id is None:
+            return [
+                _badge_set("moderator", ("1", "Moderator")),
+                _badge_set("subscriber", ("0", "Plain")),
+            ]
+        return [_badge_set("subscriber", ("0", "Adapt's own"), ("12", "One year"))]
+
+    monkeypatch.setattr(TwitchClient, "get_chat_badges", fake)
+    chat_badges.reset()
+    yield calls
+    chat_badges.reset()
+
+
+async def test_badges_are_keyed_as_chat_names_them_and_the_channels_win(client, helix):
+    response = await client.get("/api/watch/adapt/badges")
+    assert response.status_code == 200
+    found = response.json()
+    assert found["moderator/1"] == {"title": "Moderator", "url": "https://cdn/moderator-Moderator"}
+    assert found["subscriber/0"]["title"] == "Adapt's own"
+    assert found["subscriber/12"]["title"] == "One year"
+    # Twitch is asked once, however many people are watching.
+    await client.get("/api/watch/adapt/badges")
+    assert helix == [None, "1"]
+
+
+async def test_badges_need_a_tracked_channel_and_a_signed_in_admin(client, helix):
+    assert (await client.get("/api/watch/nobody/badges")).status_code == 404
+    await client.post("/api/logout")
+    client.cookies.clear()
+    assert (await client.get("/api/watch/adapt/badges")).status_code == 401
+    assert helix == []
+
+
+async def test_badges_twitch_would_not_send_are_not_remembered(client, helix, monkeypatch):
+    async def refuse(self, broadcaster_id: str | None = None):
+        raise TwitchError("no", status=500)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(TwitchClient, "get_chat_badges", refuse)
+        assert (await client.get("/api/watch/adapt/badges")).status_code == 502
+    assert (await client.get("/api/watch/adapt/badges")).status_code == 200

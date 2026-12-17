@@ -1,5 +1,6 @@
 import type {
   Channel,
+  ChatBadges,
   ConnectionTest,
   Dashboard,
   Diagnostics,
@@ -131,6 +132,7 @@ export const api = {
   skipVod: (id: number) => post<{ ok: boolean }>(`/api/vods/${id}/skip`),
 
   watchInfo: (login: string) => request<WatchInfo>(`/api/watch/${encodeURIComponent(login)}`),
+  chatBadges: (login: string) => request<ChatBadges>(`/api/watch/${encodeURIComponent(login)}/badges`),
   watchStatus: (login: string, mode: WatchMode) =>
     request<WatchStatus>(`/api/watch/${encodeURIComponent(login)}/status?mode=${mode}`),
 

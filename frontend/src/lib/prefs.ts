@@ -15,6 +15,11 @@ export const PREF = {
   theme: `${PREFIX}ui.theme`,
   chatWidth: `${PREFIX}player.chatWidth`,
   chat: `${PREFIX}player.chat`,
+  chatSource: `${PREFIX}player.chatSource`,
+  chatFullscreen: `${PREFIX}player.chatFullscreen`,
+  chatName: `${PREFIX}player.chatName`,
+  chatFold: `${PREFIX}player.chatFold`,
+  chatEmotes: `${PREFIX}player.chatEmotes`,
   muted: `${PREFIX}player.muted`,
   volume: `${PREFIX}player.volume`,
 } as const

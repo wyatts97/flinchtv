@@ -336,9 +336,25 @@ container.
 
 ## Chat does not load next to the player
 
-Twitch's chat embed must be told which site hosts it (`parent=`), and FlinchTV sends the
-hostname you opened it on. Twitch accepts `localhost` and real domain names, but may refuse a
-bare IP address. Open FlinchTV through its domain name.
+FlinchTV reads chat from Twitch directly in your browser, over a WebSocket to
+`irc-ws.chat.twitch.tv` on port 443. If the panel stays on *Connecting to chat…* or keeps
+*Reconnecting…*, something between the viewing device and Twitch is blocking it: a DNS blocklist,
+a firewall, or a reverse proxy that adds its own `Content-Security-Policy`. Emote and badge
+pictures come from `static-cdn.jtvnw.net`.
+
+If some emotes show as plain words, they are 7TV, BTTV or FFZ emotes and the viewing device could
+not reach that service: allow `7tv.io` and `cdn.7tv.app`, `api.betterttv.net` and
+`cdn.betterttv.net`, `api.frankerfacez.com` and `cdn.frankerfacez.com`. They are also words if
+*7TV, BTTV and FFZ emotes* is off in the chat options, which each device keeps for itself. An
+emote that only one person has, such as a 7TV personal emote, is always a word.
+
+Messages from before you opened the page are not shown; Twitch only sends new ones. If there are
+icons instead of badge pictures, check the Twitch credentials under *Settings*, which fetch them.
+
+If you switched the panel to *Twitch's own chat* and that does not load: Twitch's chat embed must
+be told which site hosts it (`parent=`), and FlinchTV sends the hostname you opened it on. Twitch
+accepts `localhost` and real domain names, but may refuse a bare IP address. Open FlinchTV through
+its domain name.
 
 ## Push notifications do not arrive
 

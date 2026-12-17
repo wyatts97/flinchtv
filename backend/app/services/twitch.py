@@ -274,6 +274,16 @@ class TwitchClient:
         payload = await self._request("GET", "/games", params=[("id", g) for g in ids])
         return payload.get("data", [])
 
+    async def get_chat_badges(self, broadcaster_id: str | None = None) -> list[dict[str, Any]]:
+        """One channel's own chat badges, or the ones every channel has."""
+        if broadcaster_id is None:
+            payload = await self._request("GET", "/chat/badges/global")
+        else:
+            payload = await self._request(
+                "GET", "/chat/badges", params={"broadcaster_id": broadcaster_id}
+            )
+        return payload.get("data", [])
+
     # ----------------------------------------------------------------- eventsub
     async def list_eventsub_subscriptions(self) -> list[dict[str, Any]]:
         collected: list[dict[str, Any]] = []

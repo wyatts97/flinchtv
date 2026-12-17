@@ -46,8 +46,12 @@ services beyond Twitch itself.
 - **Ad-free player.** Plays the channel at full quality. When Twitch starts an ad break, FlinchTV
   carries on from a clean copy of the same stream - usually the channel's own recording of the
   broadcast - and switches back when the break ends. If there is no clean copy, the last frame
-  stays on screen with a short *Skipping an ad break* note instead of an ad. Includes Twitch chat, picture-in-picture, keyboard shortcuts and automatic
-  recovery from stalls.
+  stays on screen with a short *Skipping an ad break* note instead of an ad. Includes
+  picture-in-picture, keyboard shortcuts and automatic recovery from stalls.
+- **Chat that belongs here.** The channel's Twitch chat in FlinchTV's own panel, no Twitch login
+  needed: emotes (7TV, BTTV and FFZ included), badges, replies, subs and raids, with filters for mods and mentions and emote
+  spam counted instead of listed. In full screen it floats over the picture. To send a message,
+  open Twitch from the panel, or switch the panel to Twitch's own chat.
 - **Installable app with go-live alerts.** FlinchTV is a PWA: install it on your phone or desktop,
   enable notifications, and every subscribed device gets a push when a channel goes live. Tapping
   it opens the stream. Pick a purple or dark app icon per device.

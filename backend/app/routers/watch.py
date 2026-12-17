@@ -28,6 +28,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from urllib.parse import quote
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -36,8 +37,9 @@ from app.routers import hls as hls_router
 from app.routers.hls import PlaybackPolicy
 from app.security import AdminUser
 from app.services import channels as channel_service
-from app.services import recording, stream_session, twitch_playback
+from app.services import chat_badges, recording, stream_session, twitch_playback
 from app.services.settings_store import ResolvedSettings, get_settings
+from app.services.twitch import TwitchError
 from app.util import iso_z, utcnow
 
 router = APIRouter(prefix="/api/watch", tags=["watch"])
@@ -119,6 +121,29 @@ async def watch_info(
         "thumbnail_url": f"/api/channels/{channel.id}/thumbnail?v={cache_bust}",
         "notify_enabled": channel.notify_enabled,
     }
+
+
+@router.get("/{login}/badges")
+async def badges(
+    login: str,
+    response: Response,
+    _user: AdminUser,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, dict[str, str]]:
+    """Pictures for the badges in this channel's chat, keyed `set/version`."""
+    channel = await channel_service.get_channel_by_login(session, login)
+    if channel is None:
+        raise HTTPException(status_code=404, detail=f"channel {login} is not tracked")
+    user_id = channel.twitch_user_id
+    settings = await get_settings(session)
+    await session.close()
+    try:
+        found = await chat_badges.for_channel(settings, user_id)
+    except (TwitchError, httpx.HTTPError) as exc:
+        # Chat works without them; the player shows icons for the main roles.
+        raise HTTPException(status_code=502, detail="Twitch did not send the chat badges") from exc
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return found
 
 
 @router.get("/{login}/live.m3u8", include_in_schema=False)

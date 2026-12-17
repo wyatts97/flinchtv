@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
 // The light build: no alternate audio, subtitles or DRM, none of which a live
 // channel has, and a third less to download.
@@ -21,7 +21,7 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { api, watchPlaylistUrl } from '@/lib/api'
-import { PREF, readPref, writePref } from '@/lib/prefs'
+import { PREF, readEnumPref, readPref, writePref } from '@/lib/prefs'
 import { isIos } from '@/lib/push'
 import type { WatchMode } from '@/lib/types'
 
@@ -120,6 +120,14 @@ const PLAYLIST_POLICY = {
   },
 }
 
+/** Chat in full screen: over the picture, beside it, or not at all. */
+export type FullscreenChat = 'float' | 'panel' | 'off'
+const FULLSCREEN_CHAT: readonly { id: FullscreenChat; label: string }[] = [
+  { id: 'float', label: 'Float' },
+  { id: 'panel', label: 'Panel' },
+  { id: 'off', label: 'Off' },
+]
+
 type Phase = 'loading' | 'playing' | 'buffering' | 'error'
 
 type WebkitVideo = HTMLVideoElement & {
@@ -160,6 +168,7 @@ export const LivePlayer = memo(function LivePlayer({
   onOffline,
   chatOpen,
   onToggleChat,
+  renderChat,
 }: {
   login: string
   /** Shown on the lock screen and in Control Center. */
@@ -169,6 +178,8 @@ export const LivePlayer = memo(function LivePlayer({
   /** Theater mode hides the page's own chat button, so the player offers one. */
   chatOpen?: boolean
   onToggleChat?: () => void
+  /** Draws chat for full screen, where the page's own panel is out of sight. */
+  renderChat?: (mode: 'float' | 'panel') => ReactNode
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -193,6 +204,13 @@ export const LivePlayer = memo(function LivePlayer({
   const [height, setHeight] = useState<number | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
+  // Follows the page's chat until the viewer picks something for full screen.
+  const [chatPick, setChatPick] = useState<FullscreenChat | null>(() => {
+    const stored = readEnumPref<FullscreenChat | 'auto'>(PREF.chatFullscreen, 'auto', ['float', 'panel', 'off'])
+    return stored === 'auto' ? null : stored
+  })
+  const chatMode: FullscreenChat =
+    fullscreen && renderChat ? (chatPick ?? (chatOpen ? 'float' : 'off')) : 'off'
   // Renditions hls.js found, plus which one is playing (-1 is auto).
   const [levels, setLevels] = useState<{ index: number; label: string }[]>([])
   const [currentLevel, setCurrentLevel] = useState(-1)
@@ -730,6 +748,15 @@ export const LivePlayer = memo(function LivePlayer({
 
   const toggleTheater = useCallback(() => setTheater(!theater), [setTheater, theater])
 
+  const pickChat = useCallback((mode: FullscreenChat) => {
+    setChatPick(mode)
+    writePref(PREF.chatFullscreen, mode)
+  }, [])
+  const toggleAnyChat = useCallback(() => {
+    if (!fullscreen) onToggleChat?.()
+    else if (renderChat) pickChat(chatMode === 'off' ? 'float' : 'off')
+  }, [fullscreen, onToggleChat, renderChat, pickChat, chatMode])
+
   const changeLevel = useCallback((index: number) => {
     const hls = hlsRef.current
     if (!hls) return
@@ -755,6 +782,8 @@ export const LivePlayer = memo(function LivePlayer({
       const target = e.target as HTMLElement | null
       if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
       if (e.metaKey || e.ctrlKey || e.altKey) return
+      // Space scrolls chat and presses its buttons; it does not pause from there.
+      if (e.key === ' ' && target?.closest('[data-chat]')) return
       switch (e.key.toLowerCase()) {
         case ' ':
         case 'k':
@@ -773,11 +802,14 @@ export const LivePlayer = memo(function LivePlayer({
         case 'l':
           jumpToLive()
           break
+        case 'c':
+          toggleAnyChat()
+          break
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [togglePlay, toggleMute, toggleFullscreen, jumpToLive, toggleTheater])
+  }, [togglePlay, toggleMute, toggleFullscreen, jumpToLive, toggleTheater, toggleAnyChat])
 
   const hideTimer = useRef<number | undefined>(undefined)
   const pokeControls = useCallback(() => {
@@ -837,175 +869,220 @@ export const LivePlayer = memo(function LivePlayer({
     <div
       ref={containerRef}
       className={cn(
-        'group relative aspect-video w-full overflow-hidden bg-black',
+        'flex aspect-video w-full overflow-hidden bg-black',
         fullscreen
           ? 'rounded-none'
           : 'rounded-(--r-card) glass:shadow-[0_30px_80px_rgb(0_0_0/0.45),inset_0_0_0_1px_rgb(255_255_255/0.1)]',
         // Theater fills the window rather than overflowing it: the aspect ratio
         // still drives the width, but never past the viewport height.
         theater && 'mx-auto max-h-[calc(100vh-2rem)] w-auto max-w-full rounded-none',
-        !showControls && 'cursor-none',
       )}
-      onPointerMove={onPointerMove}
-      onPointerLeave={onPointerLeave}
     >
-      <video
-        ref={videoRef}
-        className="size-full bg-black object-contain"
-        playsInline
-        poster={poster}
-        onPointerDown={(e) => {
-          touched.current = e.pointerType === 'touch'
-        }}
-        onClick={onVideoClick}
-        onDoubleClick={toggleFullscreen}
-      />
-
-      {/* Hold cover: the last frame of the stream over our black hold segments. */}
-      <canvas
-        ref={freezeRef}
-        aria-hidden
-        className={cn(
-          'pointer-events-none absolute inset-0 size-full scale-105 object-contain blur-sm brightness-50 transition-opacity duration-300',
-          onHold && hasFreezeFrame ? 'opacity-100' : 'opacity-0',
-        )}
-      />
-      {onHold && !hasFreezeFrame && poster && (
-        <img
-          src={poster}
-          alt=""
-          aria-hidden
-          className="pointer-events-none absolute inset-0 size-full scale-105 object-cover blur-sm brightness-50"
-        />
-      )}
-      {onHold && phase !== 'error' && (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center p-6 text-center">
-          <div className="inline-flex items-center gap-2 rounded-full bg-black/60 px-4 py-2 text-sm font-medium text-white backdrop-blur">
-            <ShieldCheck className="size-4 text-emerald-400" aria-hidden />
-            Skipping an ad break - the stream picks up right after
-          </div>
-        </div>
-      )}
-
-      {/* Centre state */}
-      {(phase === 'loading' || phase === 'buffering') && !paused && (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center">
-          <Loader2 className="size-10 animate-spin text-white/80" aria-label="Loading" />
-        </div>
-      )}
-      {phase === 'error' && (
-        <div className="absolute inset-0 grid place-items-center bg-black/75 p-6 text-center">
-          <div className="space-y-3">
-            <p className="text-sm text-ink-200">{error}</p>
-            <button
-              type="button"
-              onClick={retry}
-              className="inline-flex items-center gap-2 rounded-lg bg-twitch-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-twitch-500"
-            >
-              <RotateCw className="size-4" /> Retry
-            </button>
-          </div>
-        </div>
-      )}
-      {needsUnmute && phase !== 'error' && (
-        <button
-          type="button"
-          onClick={toggleMute}
-          className="absolute left-3 top-3 inline-flex items-center gap-2 rounded-lg bg-black/70 px-3 py-1.5 text-sm font-medium text-white backdrop-blur hover:bg-black/85"
-        >
-          <VolumeX className="size-4" /> Tap to unmute
-        </button>
-      )}
-
-{/* Ad-break pill */}
-      {adBreak && phase !== 'error' && (
-        <div className="pointer-events-none absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-600/85 px-3 py-1 text-xs font-medium text-white shadow backdrop-blur">
-          <ShieldCheck className="size-3.5" aria-hidden />
-          Hiding ads
-        </div>
-      )}
-
-      {/* Control bar */}
       <div
-        className={cn(
-          'absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/40 to-transparent px-3 pt-10 pb-2.5 transition-opacity duration-200',
-          // Glass: a floating capsule instead of a shade across the picture.
-          'glass:inset-x-3 glass:bottom-3 glass:rounded-full glass:border glass:border-white/14 glass:bg-black/40 glass:bg-none glass:px-1.5 glass:py-1 glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_12px_32px_rgb(0_0_0/0.35)] glass:backdrop-blur-xl glass:backdrop-saturate-150',
-          showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
-        )}
-        // Any use of a control, by touch or keyboard as much as by mouse.
-        onPointerDown={pokeControls}
-        onFocus={pokeControls}
-        onKeyDown={pokeControls}
-        onInput={pokeControls}
+        className={cn('group relative min-w-0 flex-1', !showControls && 'cursor-none')}
+        onPointerMove={onPointerMove}
+        onPointerLeave={onPointerLeave}
       >
-        <div className="flex items-center gap-1.5 text-white sm:gap-2">
-          <IconButton label={paused ? 'Play (k)' : 'Pause (k)'} onClick={togglePlay}>
-            {paused ? <Play className="size-5" /> : <Pause className="size-5" />}
-          </IconButton>
-          <IconButton label={muted ? 'Unmute (m)' : 'Mute (m)'} onClick={toggleMute}>
-            {muted || volume === 0 ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
-          </IconButton>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={muted ? 0 : volume}
-            onChange={(e) => changeVolume(Number(e.target.value))}
-            aria-label="Volume"
-            className="hidden w-20 accent-twitch-500 sm:block"
+        <video
+          ref={videoRef}
+          className="size-full bg-black object-contain"
+          playsInline
+          poster={poster}
+          onPointerDown={(e) => {
+            touched.current = e.pointerType === 'touch'
+          }}
+          onClick={onVideoClick}
+          onDoubleClick={toggleFullscreen}
+        />
+
+        {/* Hold cover: the last frame of the stream over our black hold segments. */}
+        <canvas
+          ref={freezeRef}
+          aria-hidden
+          className={cn(
+            'pointer-events-none absolute inset-0 size-full scale-105 object-contain blur-sm brightness-50 transition-opacity duration-300',
+            onHold && hasFreezeFrame ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+        {onHold && !hasFreezeFrame && poster && (
+          <img
+            src={poster}
+            alt=""
+            aria-hidden
+            className="pointer-events-none absolute inset-0 size-full scale-105 object-cover blur-sm brightness-50"
           />
-          <LiveIndicator hlsRef={hlsRef} onJump={jumpToLive} />
+        )}
+        {onHold && phase !== 'error' && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center p-6 text-center">
+            <div className="inline-flex items-center gap-2 rounded-full bg-black/60 px-4 py-2 text-sm font-medium text-white backdrop-blur">
+              <ShieldCheck className="size-4 text-emerald-400" aria-hidden />
+              Skipping an ad break - the stream picks up right after
+            </div>
+          </div>
+        )}
 
-          <div className="flex-1" />
-
-          {levels.length > 1 ? (
-            <label className="relative">
-              <span className="sr-only">Quality</span>
-              <select
-                value={currentLevel}
-                onChange={(event) => changeLevel(Number(event.target.value))}
-                className="cursor-pointer appearance-none rounded-(--r-control) bg-white/10 px-2 py-1 text-xs font-medium text-white tabular-nums hover:bg-white/20 focus-visible:ring-1 glass:px-2.5"
-                title="Quality"
+        {/* Centre state */}
+        {(phase === 'loading' || phase === 'buffering') && !paused && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center">
+            <Loader2 className="size-10 animate-spin text-white/80" aria-label="Loading" />
+          </div>
+        )}
+        {phase === 'error' && (
+          <div className="absolute inset-0 grid place-items-center bg-black/75 p-6 text-center">
+            <div className="space-y-3">
+              <p className="text-sm text-ink-200">{error}</p>
+              <button
+                type="button"
+                onClick={retry}
+                className="inline-flex items-center gap-2 rounded-lg bg-twitch-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-twitch-500"
               >
-                <option value={-1}>Auto{height ? ` (${height}p)` : ''}</option>
-                {levels.map((level) => (
-                  <option key={level.index} value={level.index}>
-                    {level.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            height && (
-              <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs font-medium tabular-nums">
-                {height}p
-              </span>
-            )
-          )}
-          <AdStatus active={adBreak} skipped={breaksSkipped} />
-          {pipSupported && (
-            <IconButton label="Picture-in-picture" onClick={togglePip}>
-              <PictureInPicture2 className="size-5" />
-            </IconButton>
-          )}
-          {theater && onToggleChat && !fullscreen && (
-            <IconButton label={chatOpen ? 'Hide chat' : 'Show chat'} onClick={onToggleChat}>
-              {chatOpen ? <MessageSquareOff className="size-5" /> : <MessageSquare className="size-5" />}
-            </IconButton>
-          )}
-          <IconButton
-            label={theater ? 'Exit theater mode (t)' : 'Theater mode (t)'}
-            onClick={toggleTheater}
+                <RotateCw className="size-4" /> Retry
+              </button>
+            </div>
+          </div>
+        )}
+        {needsUnmute && phase !== 'error' && (
+          <button
+            type="button"
+            onClick={toggleMute}
+            className="absolute left-3 top-3 inline-flex items-center gap-2 rounded-lg bg-black/70 px-3 py-1.5 text-sm font-medium text-white backdrop-blur hover:bg-black/85"
           >
-            {theater ? <Shrink className="size-5" /> : <RectangleHorizontal className="size-5" />}
-          </IconButton>
-          <IconButton label={fullscreen ? 'Exit fullscreen (f)' : 'Fullscreen (f)'} onClick={toggleFullscreen}>
-            {fullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
-          </IconButton>
+            <VolumeX className="size-4" /> Tap to unmute
+          </button>
+        )}
+
+        {/* Over the picture, clear of the control bar while that is up. */}
+        {chatMode === 'float' && (
+          <div
+            className={cn(
+              'pointer-events-none absolute top-16 right-4 w-[min(22.5rem,42vw)] transition-[bottom] duration-200',
+              showControls ? 'bottom-19' : 'bottom-4',
+            )}
+          >
+            {renderChat?.('float')}
+          </div>
+        )}
+
+        <div className="pointer-events-none absolute top-3 right-3 flex items-center gap-2">
+          {adBreak && phase !== 'error' && (
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600/85 px-3 py-1 text-xs font-medium text-white shadow backdrop-blur">
+              <ShieldCheck className="size-3.5" aria-hidden />
+              Hiding ads
+            </div>
+          )}
+          {fullscreen && renderChat && (
+            <div
+              role="group"
+              aria-label="Chat in full screen (c)"
+              onPointerDown={pokeControls}
+              onFocus={pokeControls}
+              className={cn(
+                'flex items-center gap-0.5 rounded-full border border-white/14 bg-black/60 p-1 pl-3 text-white transition-opacity duration-200',
+                showControls ? 'pointer-events-auto opacity-100' : 'opacity-0',
+              )}
+            >
+              <MessageSquare className="mr-1.5 size-4" aria-hidden />
+              {FULLSCREEN_CHAT.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={chatMode === id}
+                  onClick={() => pickChat(id)}
+                  className={cn(
+                    'h-8 rounded-full px-3 text-xs font-semibold transition-colors',
+                    chatMode === id ? 'bg-white text-[#14101f]' : 'hover:bg-white/15',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Control bar */}
+        <div
+          className={cn(
+            'absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/40 to-transparent px-3 pt-10 pb-2.5 transition-opacity duration-200',
+            // Glass: a floating capsule instead of a shade across the picture.
+            'glass:inset-x-3 glass:bottom-3 glass:rounded-full glass:border glass:border-white/14 glass:bg-black/40 glass:bg-none glass:px-1.5 glass:py-1 glass:shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_12px_32px_rgb(0_0_0/0.35)] glass:backdrop-blur-xl glass:backdrop-saturate-150',
+            showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
+          )}
+          // Any use of a control, by touch or keyboard as much as by mouse.
+          onPointerDown={pokeControls}
+          onFocus={pokeControls}
+          onKeyDown={pokeControls}
+          onInput={pokeControls}
+        >
+          <div className="flex items-center gap-1.5 text-white sm:gap-2">
+            <IconButton label={paused ? 'Play (k)' : 'Pause (k)'} onClick={togglePlay}>
+              {paused ? <Play className="size-5" /> : <Pause className="size-5" />}
+            </IconButton>
+            <IconButton label={muted ? 'Unmute (m)' : 'Mute (m)'} onClick={toggleMute}>
+              {muted || volume === 0 ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
+            </IconButton>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={muted ? 0 : volume}
+              onChange={(e) => changeVolume(Number(e.target.value))}
+              aria-label="Volume"
+              className="hidden w-20 accent-twitch-500 sm:block"
+            />
+            <LiveIndicator hlsRef={hlsRef} onJump={jumpToLive} />
+
+            <div className="flex-1" />
+
+            {levels.length > 1 ? (
+              <label className="relative">
+                <span className="sr-only">Quality</span>
+                <select
+                  value={currentLevel}
+                  onChange={(event) => changeLevel(Number(event.target.value))}
+                  className="cursor-pointer appearance-none rounded-(--r-control) bg-white/10 px-2 py-1 text-xs font-medium text-white tabular-nums hover:bg-white/20 focus-visible:ring-1 glass:px-2.5"
+                  title="Quality"
+                >
+                  <option value={-1}>Auto{height ? ` (${height}p)` : ''}</option>
+                  {levels.map((level) => (
+                    <option key={level.index} value={level.index}>
+                      {level.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              height && (
+                <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs font-medium tabular-nums">
+                  {height}p
+                </span>
+              )
+            )}
+            <AdStatus active={adBreak} skipped={breaksSkipped} />
+            {pipSupported && (
+              <IconButton label="Picture-in-picture" onClick={togglePip}>
+                <PictureInPicture2 className="size-5" />
+              </IconButton>
+            )}
+            {theater && onToggleChat && !fullscreen && (
+              <IconButton label={chatOpen ? 'Hide chat (c)' : 'Show chat (c)'} onClick={onToggleChat}>
+                {chatOpen ? <MessageSquareOff className="size-5" /> : <MessageSquare className="size-5" />}
+              </IconButton>
+            )}
+            <IconButton
+              label={theater ? 'Exit theater mode (t)' : 'Theater mode (t)'}
+              onClick={toggleTheater}
+            >
+              {theater ? <Shrink className="size-5" /> : <RectangleHorizontal className="size-5" />}
+            </IconButton>
+            <IconButton label={fullscreen ? 'Exit fullscreen (f)' : 'Fullscreen (f)'} onClick={toggleFullscreen}>
+              {fullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
+            </IconButton>
+          </div>
         </div>
       </div>
+      {chatMode === 'panel' && renderChat?.('panel')}
     </div>
   )
 })

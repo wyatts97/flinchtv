@@ -202,6 +202,9 @@ export interface WatchInfo {
   notify_enabled: boolean
 }
 
+/** Chat badge pictures, keyed the way a message names them: `subscriber/12`. */
+export type ChatBadges = Record<string, { title: string; url: string }>
+
 export interface WatchStatus {
   active: boolean
   mode: WatchMode

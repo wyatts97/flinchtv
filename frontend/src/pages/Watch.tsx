@@ -5,6 +5,7 @@ import { ArrowLeft, Bell, BellOff, ExternalLink, MessageSquare, MessageSquareOff
 import { api } from '@/lib/api'
 import { previewImage } from '@/lib/images'
 import type { Channel } from '@/lib/types'
+import { ChatPanel, FloatingChat, TwitchChatEmbed, useChat } from '@/components/Chat'
 import { LivePlayer } from '@/components/LivePlayer'
 import {
   Badge,
@@ -22,7 +23,7 @@ import { useUiState } from '@/lib/uiState'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { cn, formatNumber, formatUptime } from '@/lib/utils'
 
-// Wide enough for Twitch's own embed to lay out, narrow enough to leave the
+// Wide enough for chat to read comfortably, narrow enough to leave the
 // player the majority of a laptop screen.
 const CHAT_MIN_WIDTH = 260
 const CHAT_MAX_WIDTH = 520
@@ -152,6 +153,9 @@ function WatchChannel({ login }: { login: string }) {
   const { theater, setTheater, setImmersive } = useUiState()
   const compact = useMediaQuery(COMPACT_QUERY)
   const [chat, setChat] = useState<'on' | 'off'>(() => readEnumPref(PREF.chat, 'on', ['on', 'off']))
+  const [chatSource, setChatSource] = useState<'native' | 'twitch'>(() =>
+    readEnumPref(PREF.chatSource, 'native', ['native', 'twitch']),
+  )
   // Null until the viewer drags it, so the default can follow the layout.
   const [chatWidthPref, setChatWidthPref] = useState<number | null>(() => {
     const stored = readPref<number | null>(PREF.chatWidth, null)
@@ -176,6 +180,8 @@ function WatchChannel({ login }: { login: string }) {
     refetchInterval: (query) => (query.state.data?.is_live ? 60_000 : 20_000),
   })
   const channels = useQuery({ queryKey: ['channels'], queryFn: api.channels, refetchInterval: 60_000 })
+  const chatFeed = useChat(login, info.data !== undefined)
+  const displayName = info.data?.display_name ?? login
 
   // Stable while chat stays as it is, so the player is not redrawn with the page.
   const toggleChat = useCallback(() => {
@@ -183,6 +189,24 @@ function WatchChannel({ login }: { login: string }) {
     setChat(next)
     writePref(PREF.chat, next)
   }, [chat])
+  const pickChatSource = useCallback((source: 'native' | 'twitch') => {
+    setChatSource(source)
+    writePref(PREF.chatSource, source)
+  }, [])
+  // Always our own in full screen: Twitch's page cannot be laid over a picture.
+  const renderChat = useCallback(
+    (mode: 'float' | 'panel') =>
+      mode === 'float' ? (
+        <FloatingChat chat={chatFeed} />
+      ) : (
+        <ChatPanel
+          chat={chatFeed}
+          channelName={displayName}
+          className="w-[min(21.25rem,40vw)] shrink-0 border-l border-white/10 bg-[#100e1a]"
+        />
+      ),
+    [chatFeed, displayName],
+  )
   const dragChatWidth = useCallback((width: number) => setChatWidthPref(clampChatWidth(width)), [])
   const commitChatWidth = useCallback((width: number) => writePref(PREF.chatWidth, clampChatWidth(width)), [])
   // Relative, and applied to the latest width rather than the one this handler
@@ -222,9 +246,10 @@ function WatchChannel({ login }: { login: string }) {
   const others = (channels.data ?? []).filter(
     (c) => c.is_live && c.enabled && c.live_enabled && c.twitch_login !== login,
   )
-  const chatSrc = `https://www.twitch.tv/embed/${encodeURIComponent(login)}/chat?parent=${encodeURIComponent(
-    window.location.hostname,
-  )}&darkpopout`
+  const chatClass = cn(
+    'panel-surface rounded-(--r-card)',
+    compact ? 'h-[calc(100dvh-var(--chrome-h))]' : 'h-[60vh] lg:h-[calc(100dvh-var(--chrome-h))]',
+  )
 
   // The height that is not the player's: page padding, this page's header and
   // the gaps. The player is never taller than what is left, so on a screen that
@@ -331,6 +356,7 @@ function WatchChannel({ login }: { login: string }) {
               onOffline={onOffline}
               chatOpen={chat === 'on'}
               onToggleChat={toggleChat}
+              renderChat={renderChat}
             />
           ) : (
             <OfflinePanel
@@ -350,19 +376,23 @@ function WatchChannel({ login }: { login: string }) {
               onNudge={nudgeChatWidth}
               beside={compact}
             />
-            <aside
-              className={cn(
-                'panel-surface overflow-hidden rounded-(--r-card)',
-                compact ? 'h-[calc(100dvh-var(--chrome-h))]' : 'h-[60vh] lg:h-[calc(100dvh-var(--chrome-h))]',
-              )}
-            >
-              <iframe
+            {chatSource === 'native' ? (
+              <ChatPanel
                 key={login}
-                src={chatSrc}
-                title={`${channel.display_name} chat`}
-                className="size-full"
+                chat={chatFeed}
+                channelName={channel.display_name}
+                onUseTwitch={() => pickChatSource('twitch')}
+                className={chatClass}
               />
-            </aside>
+            ) : (
+              <TwitchChatEmbed
+                key={login}
+                login={login}
+                channelName={channel.display_name}
+                onUseNative={() => pickChatSource('native')}
+                className={chatClass}
+              />
+            )}
           </div>
         )}
       </div>
