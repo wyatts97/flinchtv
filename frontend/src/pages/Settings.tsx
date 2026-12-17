@@ -856,7 +856,7 @@ function ChangePassword({ username }: { username: string }) {
   return (
     <Group title="Admin account">
       <Block>
-        <div className="grid items-end gap-4 sm:grid-cols-3">
+        <div className="grid items-start gap-4 sm:grid-cols-[1fr_1fr_auto]">
           <Field label="Username">
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
@@ -873,6 +873,8 @@ function ChangePassword({ username }: { username: string }) {
             onClick={() => change.mutate()}
             loading={change.isPending}
             disabled={password.length < 8}
+            // Level with the fields: past the height of their labels.
+            className="justify-self-start sm:mt-5.5"
           >
             <KeyRound className="size-4" /> Update
           </Button>
