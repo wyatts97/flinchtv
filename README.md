@@ -12,10 +12,18 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-9146ff" /></a>
+  <a href="https://github.com/wyatts97/flinchtv/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/wyatts97/flinchtv?color=9146ff" /></a>
+  <a href="https://github.com/wyatts97/flinchtv/issues"><img alt="Open issues" src="https://img.shields.io/github/issues/wyatts97/flinchtv?color=9146ff" /></a>
+  <a href="https://github.com/wyatts97/flinchtv/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/wyatts97/flinchtv?color=9146ff" /></a>
+</p>
+
+<p align="center">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776ab?logo=python&logoColor=white" />
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" />
   <img alt="React 19" src="https://img.shields.io/badge/react-19-149eca?logo=react&logoColor=white" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white" />
   <img alt="Docker Compose" src="https://img.shields.io/badge/docker-compose-2496ed?logo=docker&logoColor=white" />
-  <img alt="Installable PWA" src="https://img.shields.io/badge/PWA-installable-5a0fc8" />
+  <img alt="Installable PWA" src="https://img.shields.io/badge/PWA-installable-5a0fc8?logo=pwa&logoColor=white" />
 </p>
 
 <p align="center">
@@ -24,8 +32,9 @@
   <a href="#configuration">Configuration</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#tech-stack">Tech stack</a> ·
+  <a href="#faq">FAQ</a> ·
   <a href="#development">Development</a> ·
-  <a href="#license">License</a>
+  <a href="#contributing">Contributing</a>
 </p>
 
 ---
@@ -43,30 +52,45 @@ services beyond Twitch itself.
 
 ## Features
 
+### Watch
+
 - **Ad-free player.** Plays the channel at full quality. When Twitch starts an ad break, FlinchTV
-  carries on from a clean copy of the same stream - usually the channel's own recording of the
-  broadcast - and switches back when the break ends. If there is no clean copy, the last frame
-  stays on screen with a short *Skipping an ad break* note instead of an ad. Includes
-  picture-in-picture, keyboard shortcuts and automatic recovery from stalls.
-- **Chat that belongs here.** The channel's Twitch chat in FlinchTV's own panel, no Twitch login
-  needed to read it: emotes (7TV, BTTV and FFZ included), badges, replies, subs and raids, with filters for mods and mentions and emote
-  spam counted instead of listed. In full screen it floats over the picture. To write
-  and reply, connect your Twitch account from the panel; each device connects its own. The emote
-  button opens a searchable list, or a wheel of your favourites when you hold it.
-- **Installable app with go-live alerts.** FlinchTV is a PWA: install it on your phone or desktop,
-  enable notifications, and every subscribed device gets a push when a channel goes live. Tapping
-  it opens the stream. Pick a purple or dark app icon per device.
-- **VOD archive.** Past broadcasts are saved per channel, either as zero-storage links that always
+  carries on from a clean copy of the same stream, usually the channel's own recording of the
+  broadcast, and switches back when the break ends. If there is no clean copy, the last frame
+  stays on screen with a short *Skipping an ad break* note instead of an ad.
+- **Built for long sessions.** Picture-in-picture, theater mode,
+  [keyboard shortcuts](#keyboard-shortcuts) and automatic recovery from stalls.
+- **Low server load.** The browser player normally fetches video straight from Twitch's CDN; your
+  server hands out playlists, and relays video only while it covers an ad break.
+
+### Chat
+
+- **Native chat panel.** Emotes (7TV, BTTV and FFZ included), badges, replies, subs and raids, with
+  filters for mods and mentions, and emote spam counted instead of listed. No Twitch login needed
+  to read it. In full screen it floats over the picture.
+- **Send and reply.** Connect your Twitch account from the panel; each device connects its own. The
+  emote button opens a searchable list, or a wheel of your favourites when you hold it.
+
+### Get alerted
+
+- **Push notifications.** Every subscribed device gets a push when a channel goes live, and tapping
+  it opens the stream.
+- **Installable app.** FlinchTV is a PWA for phone and desktop, with a purple or dark icon per
+  device.
+- **Instant go-live detection.** Twitch EventSub webhooks when you have a public HTTPS address, with
+  automatic polling when you don't.
+
+### Archive
+
+- **Past broadcasts, kept your way.** Save each channel's VODs as zero-storage links that always
   resolve to a fresh Twitch URL, or as full downloads with retention rules.
-- **Instant go-live detection.** Twitch EventSub webhooks when you have a public HTTPS address,
-  with automatic polling when you don't.
-- **Jellyfin integration (optional).**
-  - **Live TV:** a dynamic M3U tuner and XMLTV guide, showing each channel's title, category and
-    viewer count. Ads are skipped here too, at full quality.
-  - **Series:** each channel becomes a show and each broadcast an episode, with NFO metadata,
-    artwork and stable numbering.
-- **Low server load.** The browser player fetches video straight from Twitch's CDN; your server
-  only hands out playlists.
+
+### Jellyfin (optional)
+
+- **Live TV.** A dynamic M3U tuner and XMLTV guide, showing each channel's title, category and
+  viewer count. Ads are skipped here too, at full quality.
+- **Series.** Each channel becomes a show and each broadcast an episode, with NFO metadata, artwork
+  and stable numbering.
 
 > [!NOTE]
 > FlinchTV is for personal use with content you are entitled to access. You are responsible for
@@ -75,9 +99,16 @@ services beyond Twitch itself.
 
 ## Quick start
 
-**You need:** Docker with Compose, and a Twitch application
-(create one at [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps), client type
-**Confidential**, for its Client ID and Secret).
+### Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) with Compose
+- A Twitch application, for its Client ID and Secret. Create one at
+  [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps) with client type
+  **Confidential**.
+
+### Run it
+
+**1. Get the code**
 
 ```bash
 git clone https://github.com/wyatts97/flinchtv.git
@@ -85,20 +116,20 @@ cd flinchtv
 cp .env.example .env
 ```
 
-Generate a session secret and paste it into `.env` as `FLINCHTV_SESSION_SECRET`:
+**2. Generate a session secret** and paste it into `.env` as `FLINCHTV_SESSION_SECRET`:
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 # or: openssl rand -hex 32
 ```
 
-Start it:
+**3. Start it**
 
 ```bash
 docker compose up -d
 ```
 
-Open **http://localhost:8730** (or your server's address) and follow the setup wizard: create
+**4. Open http://localhost:8730** (or your server's address) and follow the setup wizard: create
 the admin account, enter the Twitch app credentials, and choose how go-live is detected. Then
 add the channels you follow on the **Channels** page.
 
@@ -151,33 +182,49 @@ Only paths and the session secret come from the environment (see [`.env.example`
 | `FLINCHTV_DOMAIN` | `localhost` | Domain for the `with-caddy` profile |
 | `CADDY_EMAIL` | empty | Let's Encrypt contact for the `with-caddy` profile |
 
+> [!IMPORTANT]
+> `CONFIG_ROOT` holds the database and `secret.key`, the key that decrypts your stored credentials.
+> Back up both together, and never commit them or your `.env`.
+
+### Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| <kbd>Space</kbd> / <kbd>K</kbd> | Play or pause |
+| <kbd>M</kbd> | Mute |
+| <kbd>F</kbd> | Full screen |
+| <kbd>T</kbd> | Theater mode |
+| <kbd>C</kbd> | Show or hide chat |
+| <kbd>L</kbd> | Jump to live |
+
 ### Using Jellyfin
 
-Jellyfin **12.0 or newer** is required (10.11 and earlier are not supported). In short: add an
-*M3U Tuner* pointing at FlinchTV's playlist URL, add an XMLTV guide provider, and mount
-`MEDIA_ROOT` into Jellyfin as a *Shows* library. **Settings → Add to Jellyfin** shows the exact
-URLs. Read **[docs/jellyfin-setup.md](docs/jellyfin-setup.md)** before you start: three library
-settings must be right or the library will look wrong.
+Jellyfin **12.0 or newer** is required (10.11 and earlier are not supported).
+
+1. Add an *M3U Tuner* pointing at FlinchTV's playlist URL.
+2. Add an XMLTV guide provider.
+3. Mount `MEDIA_ROOT` into Jellyfin as a *Shows* library.
+
+**Settings → Add to Jellyfin** shows the exact URLs. Read
+**[docs/jellyfin-setup.md](docs/jellyfin-setup.md)** before you start: three library settings must
+be right or the library will look wrong.
 
 ## How it works
 
-```
-                Twitch (Helix API, EventSub, playback)
-                               │
-                               ▼
-┌──────────────────────────────────────────────────────────┐
-│ FlinchTV (one container)                                 │
-│                                                          │
-│ FastAPI: dashboard API, ad-free playlists, tuner,        │
-│          VOD resolver, webhooks, Web Push                │
-│ Background jobs: channel sync, downloads, retention      │
-│ SQLite database                                          │
-└─────┬───────────────────────┬────────────────────┬───────┘
-      │                       │                    │
-      ▼                       ▼                    ▼
- Web app / PWA        Jellyfin Live TV       MEDIA_ROOT library
- (built-in player)    /tuner/playlist.m3u    .strm / .nfo / artwork
-                      /tuner/guide.xml       (Jellyfin "Shows")
+```mermaid
+flowchart TB
+    twitch["<b>Twitch</b><br/>Helix API · EventSub · playback"]
+
+    subgraph flinch["FlinchTV: one container, one SQLite database"]
+        api["<b>FastAPI</b><br/>dashboard API · ad-free playlists<br/>tuner · VOD resolver · webhooks"]
+        jobs["<b>Background jobs</b><br/>channel sync · downloads<br/>retention"]
+    end
+
+    twitch <--> api
+    twitch --> jobs
+    api --> web["<b>Web app / PWA</b><br/>player · chat · alerts"]
+    api --> tv["<b>Jellyfin Live TV</b><br/>/tuner/playlist.m3u<br/>/tuner/guide.xml"]
+    jobs --> lib["<b>MEDIA_ROOT library</b><br/>.strm · .nfo · artwork<br/>Jellyfin Shows"]
 ```
 
 - **Ads.** Twitch inserts ads into live playback sessions, but not into the recording it makes of
@@ -214,14 +261,51 @@ settings must be right or the library will look wrong.
 | Security | Argon2 password hashing, encrypted credentials (cryptography), signed sessions, rate limiting |
 | Deployment | Docker multi-stage build, Docker Compose, optional [Caddy](https://caddyserver.com) for automatic HTTPS |
 
+## FAQ
+
+<details>
+<summary><strong>Do I need Jellyfin?</strong></summary>
+
+No. The web app, player, chat, alerts and archive all work without it.
+</details>
+
+<details>
+<summary><strong>Do I need a domain or HTTPS?</strong></summary>
+
+Not to watch or archive. Without HTTPS, FlinchTV polls Twitch to detect go-live. You need it for
+push notifications, installing the app on other devices, and instant EventSub detection.
+</details>
+
+<details>
+<summary><strong>Why does the picture sometimes pause during an ad break?</strong></summary>
+
+FlinchTV found no clean copy of the stream, so it holds until one appears or the break ends. This is
+most common on channels that don't store past broadcasts. See
+[Troubleshooting](docs/troubleshooting.md#the-picture-freezes-or-goes-black-during-ad-breaks).
+</details>
+
+<details>
+<summary><strong>How much disk space do VODs use?</strong></summary>
+
+Almost none as links. Full downloads of a 1080p stream are roughly 2–8 GB per hour; use the
+retention rules to cap them.
+</details>
+
+<details>
+<summary><strong>Something isn't working. Where do I look?</strong></summary>
+
+Start with **Settings → Diagnostics** and the **Activity** page, then
+[docs/troubleshooting.md](docs/troubleshooting.md).
+</details>
+
 ## Documentation
 
-- **[Jellyfin setup](docs/jellyfin-setup.md):** tuner, guide, and the library settings that matter
-- **[Troubleshooting](docs/troubleshooting.md):** nothing plays, no episodes, wrong metadata, ads
-  still showing
-- **[Development](docs/development.md):** running without Docker, tests, project layout
-- **[Jellyfin plugin notes](docs/jellyfin-plugin.md):** why ad skipping lives in the stream rather
-  than in a Jellyfin plugin
+| Guide | What's in it |
+|---|---|
+| [Jellyfin setup](docs/jellyfin-setup.md) | Tuner, guide, and the library settings that matter |
+| [Troubleshooting](docs/troubleshooting.md) | Nothing plays, no episodes, wrong metadata, ads still showing |
+| [Development](docs/development.md) | Running without Docker, tests, project layout |
+| [Jellyfin plugin notes](docs/jellyfin-plugin.md) | Why ad skipping lives in the stream rather than in a Jellyfin plugin |
 
 ## Development
 
@@ -245,13 +329,29 @@ cd backend && .venv/bin/python -m pytest -q
 cd frontend && npm run build
 ```
 
+Project layout:
+
+```
+backend/    FastAPI app, background jobs and the pytest suite
+frontend/   React app, service worker and icons
+docker/     Dockerfile, entrypoint and Caddyfile
+docs/       Setup, troubleshooting and development guides
+```
+
 App icons are generated by `frontend/scripts/make_icons.py` (needs Pillow and NumPy). See
 [docs/development.md](docs/development.md) for more.
 
 ## Contributing
 
 Issues and pull requests are welcome. For anything bigger than a small fix, open an issue first to
-talk it through. Please run the tests and the frontend build before sending a pull request.
+talk it through.
+
+1. Fork the repository and create a branch.
+2. Make your change, with tests where they make sense.
+3. Run `python -m pytest -q` in `backend` and `npm run build` in `frontend`.
+4. Open a pull request that says what changed and why.
+
+When reporting a bug, please remove tokens, tuner keys and private addresses from any logs you paste.
 
 ## Credits
 
@@ -276,3 +376,5 @@ FlinchTV is free software, licensed under the
 **[GNU Affero General Public License v3.0](LICENSE)**. You may use, study, modify and share it. If
 you distribute it, or let other people use a modified version over a network, you must make your
 source code available under the same license.
+
+<p align="right"><a href="#flinchtv">Back to top ↑</a></p>
