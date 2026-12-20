@@ -57,7 +57,14 @@ function WatchIndex() {
       </div>
     )
   }
-  if (channels.error) return <QueryError error={channels.error} title="Could not load channels" />
+  if (channels.error) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Watch" />
+        <QueryError error={channels.error} title="Could not load channels" />
+      </div>
+    )
+  }
 
   const rows = (channels.data ?? []).filter((c) => c.enabled && c.live_enabled)
   const live = rows.filter((c) => c.is_live)
@@ -240,12 +247,19 @@ function WatchChannel({ login }: { login: string }) {
   if (info.isLoading) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-9 w-64" />
+        <Skeleton className="ml-(--nav-inset) h-(--nav-h) w-44 sm:w-64" />
         <Skeleton className="aspect-video w-full rounded-xl" />
       </div>
     )
   }
-  if (info.error || !info.data) return <QueryError error={info.error} title="Could not load this channel" />
+  if (info.error || !info.data) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title={login} />
+        <QueryError error={info.error} title="Could not load this channel" />
+      </div>
+    )
+  }
 
   const channel = info.data
   const others = (channels.data ?? []).filter(
@@ -280,10 +294,17 @@ function WatchChannel({ login }: { login: string }) {
           className="pointer-events-none fixed inset-0 -z-10 hidden size-full scale-110 object-cover opacity-35 blur-3xl saturate-150 glass:block"
         />
       )}
-      <div className={cn('flex items-center gap-3', theater && 'hidden')}>
+      {/* On a phone, two rows: the controls beside the floating menu button, and
+          who is streaming underneath. */}
+      <div
+        className={cn(
+          'flex items-center gap-3 max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto]',
+          theater && 'hidden',
+        )}
+      >
         <Link
           to="/watch"
-          className="grid size-9 place-items-center rounded-(--r-control) text-ink-300 hover:bg-ink-800 hover:text-white"
+          className="ml-(--nav-inset) grid size-9 place-items-center max-sm:col-span-2 max-sm:my-1 rounded-(--r-control) text-ink-300 hover:bg-ink-800 hover:text-white"
           aria-label="All channels"
         >
           <ArrowLeft className="size-4" />
@@ -292,11 +313,11 @@ function WatchChannel({ login }: { login: string }) {
           src={channel.avatar_url}
           alt=""
           className={cn(
-            'size-10 rounded-full bg-ink-700',
+            'size-10 rounded-full bg-ink-700 max-sm:order-1',
             channel.is_live && 'ring-2 ring-[#d22c3c] ring-offset-2 ring-offset-ink-950 glass:ring-offset-transparent',
           )}
         />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 max-sm:order-1 max-sm:col-span-2">
           <div className="flex items-center gap-2">
             <h1 className="truncate text-lg font-bold tracking-tight text-white">{channel.display_name}</h1>
             {channel.is_live ? <LiveBadge /> : <Badge>Offline</Badge>}

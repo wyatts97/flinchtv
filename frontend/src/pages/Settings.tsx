@@ -125,12 +125,15 @@ export default function Settings() {
   // screen to say why.
   if (settings.isError) {
     return (
-      <QueryError
-        title="Could not load settings"
-        error={settings.error}
-        onRetry={() => void settings.refetch()}
-        pending={settings.isFetching}
-      />
+      <div className="space-y-6">
+        <PageHeader title="Settings" />
+        <QueryError
+          title="Could not load settings"
+          error={settings.error}
+          onRetry={() => void settings.refetch()}
+          pending={settings.isFetching}
+        />
+      </div>
     )
   }
 

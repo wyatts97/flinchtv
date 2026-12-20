@@ -44,6 +44,14 @@
   --r-control: 0.625rem;
   --sidebar-gap: 0rem;
   --top-buffer: 0rem;
+  /*
+    The floating menu button on small screens: where it sits, how tall it is,
+    and the room a page's first row leaves beside it. Layout sets that room
+    (--nav-inset) only while the button is showing.
+  */
+  --nav-top: max(0.75rem, var(--top-buffer));
+  --nav-h: 2.75rem;
+  --nav-inset: 0rem;
   --surface-bg: #11121a;
   --surface-border: #1f2230;
   --surface-shadow: none;

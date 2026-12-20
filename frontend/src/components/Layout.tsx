@@ -162,22 +162,13 @@ export function Layout({
       <div
         className={cn(
           'flex min-w-0 flex-1 flex-col lg:pl-[var(--sidebar-w)]',
-          // Where the mobile header is showing, it makes this room itself.
-          navHidden ? 'pt-(--top-buffer)' : 'lg:pt-(--top-buffer)',
+          // With the floating menu button showing, the page starts level with it
+          // and its first row moves over to make room (see --nav-inset).
+          navHidden ? 'pt-(--top-buffer)' : 'max-lg:[--nav-inset:5.75rem] lg:pt-(--top-buffer)',
         )}
       >
         {!navHidden && (
-          <header className="panel-surface sticky top-0 z-30 flex items-center gap-3 border-x-0 border-t-0 px-4 pt-[calc(0.75rem+var(--top-buffer))] pb-3 simple:bg-ink-950/85 simple:backdrop-blur lg:hidden">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open menu"
-            >
-              <Menu className="size-5" />
-            </Button>
-            <Brand compact />
-          </header>
+          <MenuButton open={mobileOpen} onClick={() => setMobileOpen(true)} />
         )}
         <main
           id="main"
@@ -190,6 +181,7 @@ export function Layout({
                 : fullWidth
                   ? 'px-3 py-4 sm:px-4 lg:px-6'
                   : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8',
+            !navHidden && 'max-lg:pt-(--nav-top)',
           )}
         >
           {children}
@@ -293,7 +285,33 @@ function LiveNow({ rail }: { rail?: boolean }) {
   )
 }
 
-function Brand({ compact, rail }: { compact?: boolean; rail?: boolean }) {
+/**
+ * The way into the navigation on small screens: the menu and app icons in one
+ * bubble, floating over the page. A single button, so either icon opens it.
+ */
+function MenuButton({ open, onClick }: { open: boolean; onClick: () => void }) {
+  const appIcon = useAppIcon()
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Open menu"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      className={cn(
+        'panel-surface fixed top-(--nav-top) left-3 z-30 flex h-(--nav-h) w-21 items-center justify-center gap-2.5 rounded-(--r-card) text-ink-200 transition-transform select-none hover:text-white active:scale-95 sm:left-4 lg:hidden',
+        'simple:shadow-lg simple:shadow-black/40',
+        // A dark tint under the glass keeps the icon readable over bright pictures.
+        'glass:rounded-full glass:bg-[linear-gradient(180deg,rgb(255_255_255/0.14),rgb(255_255_255/0.05)),linear-gradient(rgb(12_10_22/0.5),rgb(12_10_22/0.5))]',
+      )}
+    >
+      <Menu className="size-5 shrink-0" aria-hidden />
+      <img src={appIconFiles(appIcon).tile} alt="" className="size-7 shrink-0 rounded-[22.5%]" />
+    </button>
+  )
+}
+
+function Brand({ rail }: { rail?: boolean }) {
   const appIcon = useAppIcon()
   return (
     <div className={cn('flex items-center gap-2.5', rail && 'justify-center')}>
@@ -302,13 +320,12 @@ function Brand({ compact, rail }: { compact?: boolean; rail?: boolean }) {
         alt="FlinchTV"
         className="size-9 shrink-0 rounded-[22.5%] shadow-md shadow-black/30"
       />
-      {!compact && !rail && (
+      {!rail && (
         <div className="leading-tight">
           <p className="text-[15px] font-bold tracking-tight text-white">FlinchTV</p>
           <p className="text-xs text-ink-400">Twitch, ad-free</p>
         </div>
       )}
-      {compact && <p className="text-sm font-semibold text-white">FlinchTV</p>}
     </div>
   )
 }

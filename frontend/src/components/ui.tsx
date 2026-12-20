@@ -18,7 +18,10 @@ export function PageHeader({
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-2xl font-bold tracking-tight text-white">{title}</h1>
+        {/* Beside the floating menu button where there is one, and level with it. */}
+        <h1 className="pl-(--nav-inset) text-2xl font-bold tracking-tight text-white max-lg:flex max-lg:min-h-(--nav-h) max-lg:items-center">
+          {title}
+        </h1>
         {description && <p className="mt-1 text-sm text-ink-400">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}

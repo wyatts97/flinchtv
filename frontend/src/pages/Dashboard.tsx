@@ -72,12 +72,12 @@ export default function Home() {
               landscape, say) a side column squeezes the titles to a few letters,
               so the others go underneath, two to a row. items-start keeps either
               column from stretching to the other's height. */}
-          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
+          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
             <Featured channel={featured} />
             {beside.length > 0 && (
               <div>
                 <h2 className="mb-3 text-[13px] font-semibold text-ink-400">Also live</h2>
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-1">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-1">
                   {beside.map((channel) => (
                     <LiveRow key={channel.id} channel={channel} />
                   ))}
