@@ -33,7 +33,7 @@ async def publish(event_type: str, payload: dict[str, Any] | None = None) -> Non
         try:
             queue.put_nowait(message)
         except asyncio.QueueFull:
-            log.debug("event subscriber is behind, dropping event", event=event_type)
+            log.debug("event subscriber is behind, dropping event", event_type=event_type)
 
 
 async def subscribe() -> AsyncIterator[str]:
