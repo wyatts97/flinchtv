@@ -301,7 +301,6 @@ def parse_media_playlist(
 
     in_ad = False
     ad_remaining = 0.0
-    ad_known_duration = False
     index = 0
 
     for raw_line in playlist.splitlines():
@@ -349,7 +348,6 @@ def parse_media_playlist(
                     remembered.setdefault(rng.id, rng)
                     if strip_ads:
                         in_ad = True
-                        ad_known_duration = rng.duration is not None
                         ad_remaining = (
                             rng.duration
                             if rng.duration is not None
@@ -367,7 +365,6 @@ def parse_media_playlist(
                         parse_attributes(line.split(":", 1)[1] if ":" in line else ""),
                         "DURATION",
                     )
-                    ad_known_duration = cue_duration is not None
                     ad_remaining = (
                         cue_duration
                         if cue_duration is not None
@@ -378,7 +375,6 @@ def parse_media_playlist(
             if upper.startswith("#EXT-X-CUE-IN"):
                 in_ad = False
                 ad_remaining = 0.0
-                ad_known_duration = False
                 pending_discontinuity = True
                 continue
 
@@ -386,7 +382,6 @@ def parse_media_playlist(
                 if in_ad:
                     in_ad = False
                     ad_remaining = 0.0
-                    ad_known_duration = False
                 pending_discontinuity = True
                 continue
 
@@ -462,7 +457,6 @@ def parse_media_playlist(
                 ad_remaining -= segment.duration or 2.0
                 if ad_remaining <= 0.001:
                     in_ad = False
-                    ad_known_duration = False
             elif pdt_epoch is not None and any(
                 r.covers(pdt_epoch) for r in remembered.values()
             ):

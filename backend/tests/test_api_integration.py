@@ -470,7 +470,7 @@ async def test_settings_recovers_from_null_columns_left_by_an_upgrade(
     async with engine.begin() as conn:
         for column in damaged:
             await conn.execute(text(f'ALTER TABLE "settings" DROP COLUMN "{column}"'))
-        for column, ddl_type in zip(damaged, ("BOOLEAN", "VARCHAR", "VARCHAR")):
+        for column, ddl_type in zip(damaged, ("BOOLEAN", "VARCHAR", "VARCHAR"), strict=True):
             await conn.execute(text(f'ALTER TABLE "settings" ADD COLUMN "{column}" {ddl_type}'))
 
     await init_db()

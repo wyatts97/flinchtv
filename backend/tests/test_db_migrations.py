@@ -57,7 +57,7 @@ async def test_nulls_left_by_an_earlier_migration_are_backfilled():
     async with engine.begin() as conn:
         for column in DAMAGED:
             await conn.execute(text(f'ALTER TABLE "settings" DROP COLUMN "{column}"'))
-        for column, ddl_type in zip(DAMAGED, ("BOOLEAN", "VARCHAR", "VARCHAR")):
+        for column, ddl_type in zip(DAMAGED, ("BOOLEAN", "VARCHAR", "VARCHAR"), strict=True):
             await conn.execute(
                 text(f'ALTER TABLE "settings" ADD COLUMN "{column}" {ddl_type}')
             )
