@@ -78,7 +78,7 @@ function preloadFont(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), preloadFont(), precompress()],
   resolve: {
-    alias: { '@': path.resolve(__dirname, 'src') },
+    alias: { '@': path.resolve(import.meta.dirname, 'src') },
   },
   server: {
     port: 5173,
@@ -98,18 +98,22 @@ export default defineConfig({
     // What Tailwind 4's stylesheet already needs; an older browser could run
     // the script but not draw the page.
     target: ['es2022', 'chrome111', 'safari16.4', 'firefox128'],
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        // A few shared lines are not worth a request of their own.
-        experimentalMinChunkSize: 2_000,
         // Libraries change far less often than the app, so an update leaves
         // them in the browser's cache.
-        manualChunks(id) {
-          if (/[\\/]node_modules[\\/]hls\.js[\\/]/.test(id)) return 'hls'
-          if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id)) return 'icons'
-          if (/[\\/]node_modules[\\/](?:react|react-dom|react-router|react-router-dom|scheduler|@tanstack)[\\/]/.test(id)) {
-            return 'vendor'
-          }
+        codeSplitting: {
+          // Each group also takes in what its packages import, so react comes
+          // first or it would end up inside the icons.
+          groups: [
+            {
+              name: 'vendor',
+              test: /[\\/]node_modules[\\/](?:react|react-dom|react-router|react-router-dom|scheduler|@tanstack)[\\/]/,
+              priority: 30,
+            },
+            { name: 'icons', test: /[\\/]node_modules[\\/]lucide-react[\\/]/, priority: 20 },
+            { name: 'hls', test: /[\\/]node_modules[\\/]hls\.js[\\/]/, priority: 10 },
+          ],
         },
       },
     },
