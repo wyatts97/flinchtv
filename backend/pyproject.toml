@@ -31,7 +31,8 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 filterwarnings = ["ignore::DeprecationWarning"]
 
-[tool.mypy]
-python_version = "3.12"
-ignore_missing_imports = true
-plugins = []
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+include = ["app"]

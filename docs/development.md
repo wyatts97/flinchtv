@@ -131,7 +131,7 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 cd backend
 python -m pytest -q                 # 356 tests
 python -m ruff check .
-python -m mypy app                  # advisory
+ty check                            # advisory
 
 cd ../frontend
 npm run build                       # includes tsc type checking; writes .br/.gz
