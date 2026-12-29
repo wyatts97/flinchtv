@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from app.services import adblock, reopened, stream_session, twitch_playback
+from app.services import adblock, hls, reopened, stream_session, twitch_playback
 
 LIVE = """#EXTM3U
 #EXT-X-TARGETDURATION:2
@@ -27,6 +27,9 @@ STITCHED = f"""{LIVE}{AD_RANGE}
 https://video-weaver.b.hls.ttvnw.net/v1/playlist/ad0.ts
 """
 
+# The poll before: the pod is announced, and none of it is listed yet.
+ANNOUNCED = f"{LIVE}{AD_RANGE}\n"
+
 
 class Twitch:
     """Hands out numbered tokens; `stitched` ones carry the ad."""
@@ -34,6 +37,7 @@ class Twitch:
     def __init__(self) -> None:
         self.minted: list[tuple[str, str | None]] = []
         self.stitched: set[int] = set()
+        self.announced: set[int] = set()
         self.stitch_all = False
         self.now = 1000.0
 
@@ -54,7 +58,8 @@ class Twitch:
     def handle(self, request: httpx.Request) -> httpx.Response:
         number = int(request.url.path[1:])
         dirty = self.stitch_all or number in self.stitched
-        return httpx.Response(200, text=STITCHED if dirty else LIVE)
+        clean = ANNOUNCED if number in self.announced else LIVE
+        return httpx.Response(200, text=STITCHED if dirty else clean)
 
 
 @pytest.fixture
@@ -105,6 +110,23 @@ async def test_tokens_are_spaced_out_without_ever_showing_the_ad(twitch: Twitch)
     twitch.now += reopened.MIN_INTERVAL_SECONDS - 2
     assert await reopened.fetch_playlist(url) == (200, LIVE)
     assert len(twitch.minted) == 2
+
+
+async def test_one_tokens_announced_ad_is_not_held_against_the_next(twitch: Twitch):
+    """Every hand-over was held on black for it, through two whole breaks.
+
+    The session remembers the ad ranges its backup lists. The next token has
+    programme at those moments, and the session took that for the ad.
+    """
+    url = stream().url
+    twitch.announced.add(1)
+    status, playlist = await reopened.fetch_playlist(url)
+    assert (status, playlist) == (200, LIVE)
+
+    known = {r.id: r for r in hls.parse_media_playlist(playlist, url, strip_ads=True).ad_ranges}
+    later = LIVE.replace("00:00:00.000Z", "00:00:04.000Z")
+    parsed = hls.parse_media_playlist(later, url, strip_ads=True, known_ad_ranges=known)
+    assert parsed.ad_segment_count == 0
 
 
 async def test_a_new_break_starts_on_a_new_token(twitch: Twitch):

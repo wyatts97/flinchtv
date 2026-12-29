@@ -51,9 +51,9 @@ MIN_INTERVAL_SECONDS = 6.0
 IDLE_SECONDS = 15.0
 
 # New tokens in a row that opened on the ad before this channel is left alone,
-# and for how long.
+# and for how long: a break is three minutes, so not for much of one.
 GIVE_UP_AFTER = 3
-REST_SECONDS = 60.0
+REST_SECONDS = 20.0
 
 # Tokens opened in any hour, over all channels. The figure reported to turn
 # every new session's opening into an ad is about 250.
@@ -119,9 +119,26 @@ def owns(url: str) -> bool:
     return url.startswith(_SCHEME)
 
 
-def _is_clean(playlist: str, url: str) -> bool:
+def _clean(playlist: str, url: str) -> str | None:
+    """The playlist to serve, or None if any of it is an ad.
+
+    Without its ad announcements. Twitch lists a pod's dateranges a poll before
+    the first of its segments, and a session remembers the ranges its backup has
+    listed. They hold for this token only: the next one has programme at those
+    same moments, which the session then took for the ad and held on black.
+    """
     parsed = hls.parse_media_playlist(playlist, url, strip_ads=True)
-    return bool(parsed.segments) and parsed.ad_segment_count == 0
+    if not parsed.segments or parsed.ad_segment_count:
+        return None
+    return "".join(
+        line for line in playlist.splitlines(keepends=True) if not _announces_ad(line)
+    )
+
+
+def _announces_ad(line: str) -> bool:
+    return line.startswith("#EXT-X-DATERANGE:") and hls.is_ad_daterange(
+        hls.parse_attributes(line.split(":", 1)[1])
+    )
 
 
 async def _get(url: str) -> str | None:
@@ -150,7 +167,8 @@ async def _open(stream: Reopened) -> bool:
     playlist = await _get(variant.url) if variant is not None else None
     if variant is None or playlist is None:
         return False
-    if not _is_clean(playlist, variant.url):
+    clean = _clean(playlist, variant.url)
+    if clean is None:
         stream.stitched_in_a_row += 1
         if stream.stitched_in_a_row >= GIVE_UP_AFTER:
             stream.stitched_in_a_row = 0
@@ -159,7 +177,7 @@ async def _open(stream: Reopened) -> bool:
         return False
     stream.stitched_in_a_row = 0
     stream.token_url = variant.url
-    stream.playlist = playlist
+    stream.playlist = clean
     log.info(
         "opened a mobile stream to cover the ad break",
         login=stream.login,
@@ -183,9 +201,10 @@ async def fetch_playlist(url: str) -> tuple[int, str]:
 
         if stream.token_url is not None:
             playlist = await _get(stream.token_url)
-            if playlist is not None and _is_clean(playlist, stream.token_url):
-                stream.playlist = playlist
-                return 200, playlist
+            clean = _clean(playlist, stream.token_url) if playlist is not None else None
+            if clean is not None:
+                stream.playlist = clean
+                return 200, clean
             stream.token_url = None
         if stream.playlist and now - stream.opened_at < MIN_INTERVAL_SECONDS:
             return 200, stream.playlist
