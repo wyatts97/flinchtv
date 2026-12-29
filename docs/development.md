@@ -32,6 +32,7 @@ backend/
       resolver.py        streamlink/yt-dlp -> playable url, with caching
       hls.py             playlist rewriting + Twitch ad detection  <-- most tested
       adblock.py         backup-stream search: the recording, the TV apps' streams, then other player types
+      reopened.py        last resort for a midroll: Twitch's mobile stream, reopened every few seconds
       recording.py       the channel's in-progress recording, cut into live segments
       stream_session.py  per-channel output continuity, ad-break coverage
       tuner.py           M3U / XMLTV generation

@@ -82,6 +82,10 @@ has opened too many, and that the TV apps' are not counted. So `ps5` and
 `embed`, never cleaner than the types that remain, gave up their places: the
 pool opens no more sessions than it did.
 
+That holds for prerolls. The first midroll met with them was stitched into both
+within seconds, like the rest. For a midroll on a channel with no recording
+there is one thing left, which is services.reopened.
+
 That leaves the stream's very opening, where no token is through its preroll
 yet: every token was minted at the same moment and is stitched at the same
 moment. A fresh token used to have a clean opening of 5-9s before its preroll
@@ -100,7 +104,7 @@ from dataclasses import dataclass, field
 
 from app.crypto import random_device_id
 from app.logging_conf import get_logger
-from app.services import hls, recording, twitch_playback
+from app.services import hls, recording, reopened, twitch_playback
 
 log = get_logger(__name__)
 
@@ -210,8 +214,9 @@ class BackupCandidate:
     found_at: float = field(default_factory=time.monotonic)
     # Whether the token had already had its preroll (see SEASON_SECONDS).
     seasoned: bool = True
-    # Costly to check - a whole segment is downloaded - so only checked when no
-    # better candidate has passed (see services.recording).
+    # Costly to check - a whole segment is downloaded, or a token opened - so only
+    # checked when no better candidate has passed (see services.recording and
+    # services.reopened).
     on_demand: bool = False
 
     def age(self, now: float) -> float:
@@ -705,6 +710,7 @@ async def find_backups(
     full_quality_only: bool = False,
     native_url: str | None = None,
     use_recording: bool = False,
+    use_reopened: bool = False,
 ) -> list[BackupCandidate]:
     """Refresh the warm pool and return every token usable right now, best first.
 
@@ -729,6 +735,10 @@ async def find_backups(
     `use_recording` adds the channel's in-progress recording, ranked behind
     only a seasoned token at the same picture: those cost the viewer no delay,
     but nothing else here is as certain to be free of ads.
+
+    `use_reopened` adds the mobile stream, last of all: it gets through a
+    midroll nothing else does, at the price of a token every few seconds. Not
+    "seasoned", so a clean low-quality backup is never traded up to it.
     """
     now = time.monotonic()
     state.searches += 1
@@ -854,4 +864,18 @@ async def find_backups(
         )
         ahead = sum(1 for c in ranked if c.seasoned and not c.is_bridge)
         ranked.insert(ahead, candidate)
+    if use_reopened:
+        mobile = reopened.source(login, quality=quality, match=match)
+        if mobile.url != active_url and mobile.available():
+            ranked.append(
+                BackupCandidate(
+                    player_type=reopened.PLAYER_TYPE,
+                    quality=quality,
+                    url=mobile.url,
+                    playlist="",
+                    found_at=now,
+                    seasoned=False,
+                    on_demand=True,
+                )
+            )
     return ranked

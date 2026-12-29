@@ -37,6 +37,7 @@ from app.services import (
     hls,
     mpegts,
     recording,
+    reopened,
     resolver,
     stream_session,
 )
@@ -156,11 +157,14 @@ async def _fetch_playlist(url: str) -> tuple[int, str]:
     is dead and must be re-resolved, a 502 is worth retrying against the same
     url - so this must not collapse everything into one exception.
 
-    A channel's recording answers here too, cut into live-sized segments, which
-    is what lets the session treat it as just another backup.
+    A channel's recording answers here too, cut into live-sized segments, and so
+    does the mobile stream reopened through a break, which is what lets the
+    session treat each as just another backup.
     """
     if recording.owns(url):
         return await recording.fetch_playlist(url)
+    if reopened.owns(url):
+        return await reopened.fetch_playlist(url)
     try:
         response = await shared_http.get_client().get(url, headers=UPSTREAM_HEADERS)
     except httpx.HTTPError as exc:
@@ -296,6 +300,8 @@ def _make_backup_finder(
             # can wait that long for the first of it. ffmpeg reading the legacy
             # HLS playlist cannot: to it, one that stops growing has ended.
             use_recording=policy.hold_grace > 0,
+            # The same goes for the few seconds between two mobile streams.
+            use_reopened=policy.hold_grace > 0,
         )
 
     return find

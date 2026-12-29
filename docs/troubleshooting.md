@@ -205,8 +205,13 @@ are covered from the channel's own recording of the broadcast, which never has
 ads in it. A channel without a usable one falls back to asking Twitch for the
 same stream as another player or app. Since late 2026 most of those carry the
 same ads; the ones for its PlayStation 4 and Apple TV apps (`ps4` and `tvos`)
-are the likeliest to be clean. When they are not either, a break on these
-channels is mostly the hold:
+are the likeliest to be clean, at the start of a stream at least. A mid-stream
+break is given to all of them, and is covered by opening Twitch's mobile player
+stream afresh every few seconds instead. That is limited to 150 an hour over all
+channels, because Twitch is reported to put an ad at the start of every stream
+once an address has opened a few hundred (`mobile_opened_last_hour` in
+`GET /api/debug/hls/sessions`). Past the limit, or if those start with the ad
+too, a break on these channels is the hold:
 
 - channels that do not store past broadcasts;
 - channels whose recording Twitch is not offering *yet*: one took half an hour

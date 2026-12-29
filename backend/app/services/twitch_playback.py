@@ -42,8 +42,7 @@ log = get_logger(__name__)
 
 GQL_URL = "https://gql.twitch.tv/gql"
 USHER_URL = "https://usher.ttvnw.net/api/channel/hls/{login}.m3u8"
-# What Twitch's current players ask. Used for the TV apps' streams only: see
-# TV_SOURCES.
+# What Twitch's current players ask. Used for V2_SOURCES only.
 USHER_V2_URL = "https://usher.ttvnw.net/api/v2/channel/hls/{login}.m3u8"
 
 # Twitch's public web client id - the same one its own player sends.
@@ -69,6 +68,8 @@ PLATFORM_SOURCES: dict[str, tuple[str, str]] = {
     "ps5": ("site", "ps5"),
     "ps4": ("site", "ps4"),
     "tvos": ("site", "tvos"),
+    # The mobile website's player: see services.reopened.
+    "mobile": ("mobile_player", "web"),
 }
 
 # The PlayStation 4 and Apple TV apps' streams, found by VideoAdBlockForTwitch
@@ -77,6 +78,9 @@ PLATFORM_SOURCES: dict[str, tuple[str, str]] = {
 # `tvos` only did so from usher's v2 endpoint - the old one stitched it like the
 # rest - so both are asked for there.
 TV_SOURCES = frozenset({"ps4", "tvos"})
+
+# Asked for on usher's v2 endpoint, which is where each was measured.
+V2_SOURCES = TV_SOURCES | {"mobile"}
 
 
 def token_variables(player_type: str) -> tuple[str, str]:
@@ -342,7 +346,7 @@ def usher_request(
 ) -> tuple[str, dict[str, str]]:
     """(url, query) for the master playlist a playback token unlocks."""
     params = usher_params(signature, token)
-    if player_type not in TV_SOURCES:
+    if player_type not in V2_SOURCES:
         return USHER_URL.format(login=login), params
     _, platform = token_variables(player_type)
     del params["player"]

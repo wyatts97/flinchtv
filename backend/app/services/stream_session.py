@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from app.logging_conf import get_logger
-from app.services import hls
+from app.services import hls, reopened
 from app.services.adblock import (
     BRIDGE_HOLD_SECONDS,
     MAX_BRIDGE_UPGRADES,
@@ -461,6 +461,7 @@ class StreamSession:
             "backup_scout_wanted": self.backup.scout_wanted,
             "backup_scouts": [t.snapshot(now) for t in self.backup.scouts],
             "backup_scouts_minted": self.backup.scouts_minted,
+            "mobile_opened_last_hour": reopened.opened_last_hour(),
             "stats": vars(self.stats),
         }
 
@@ -1010,12 +1011,17 @@ def _promote(session: StreamSession, candidate: BackupCandidate, now: float) -> 
 def _update_scouting(session: StreamSession, *, needs_cover: bool = False) -> None:
     """Ask the pool for scouts while a break is not covered by a seasoned token.
 
-    A seasoned backup on air will last the break. Anything else - holding, or
+    A seasoned backup on air will last the break, and an `on_demand` one looks
+    after itself. Anything else - holding, or
     on a scout or a token still young enough to be stitched any second - needs
     the next fresh token on hand (see services.adblock).
     """
     active = session.backup.active
-    covered = session.serving_backup and active is not None and active.seasoned
+    covered = (
+        session.serving_backup
+        and active is not None
+        and (active.seasoned or active.on_demand)
+    )
     session.backup.scout_wanted = (session.in_break or needs_cover) and not covered
 
 
