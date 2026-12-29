@@ -72,12 +72,12 @@ def test_cooldowns_keep_a_contaminated_player_type_out_of_rotation():
     state = adblock.BackupState()
     now = 1000.0
 
-    assert "embed" in state.available_types(exclude=None, now=now)
-    state.penalise("embed", "ad-marked", now)
+    assert "ps4" in state.available_types(exclude=None, now=now)
+    state.penalise("ps4", "ad-marked", now)
 
-    assert "embed" not in state.available_types(exclude=None, now=now + 1)
+    assert "ps4" not in state.available_types(exclude=None, now=now + 1)
     # ...but it comes back once the pod could plausibly be over.
-    assert "embed" in state.available_types(
+    assert "ps4" in state.available_types(
         exclude=None, now=now + adblock.COOLDOWNS["ad-marked"] + 1
     )
 
@@ -85,7 +85,7 @@ def test_cooldowns_keep_a_contaminated_player_type_out_of_rotation():
 def test_the_native_player_type_is_never_offered_as_its_own_backup():
     """It is the one type known to be serving the ad we are escaping."""
     state = adblock.BackupState()
-    assert "embed" not in state.available_types(exclude="embed", now=0.0)
+    assert "ps4" not in state.available_types(exclude="ps4", now=0.0)
 
 
 def test_a_transport_error_is_forgiven_much_faster_than_an_ad():
@@ -101,30 +101,31 @@ def test_a_transport_error_is_forgiven_much_faster_than_an_ad():
 def test_the_full_ladder_types_are_tried_before_the_preview_tiers():
     """Order is the difference between a seamless break and a visible one.
 
-    `embed` and `popout` mint the whole rendition ladder, so they can cover a
-    break at the picture already playing. `autoplay` and `picture-by-picture`
+    The others mint the whole rendition ladder, so they can cover a break at the
+    picture already playing. `autoplay` and `picture-by-picture`
     are capped at 360p - worth having, but only once the others have failed.
     """
     order = adblock.BACKUP_PLAYER_TYPES
-    assert order.index("embed") < order.index("picture-by-picture")
+    assert order.index("ps4") < order.index("picture-by-picture")
     assert order.index("popout") < order.index("autoplay")
     assert order.index("ios") < order.index("autoplay")
-    assert order.index("ps5") < order.index("autoplay")
+    assert order.index("tvos") < order.index("autoplay")
     assert {"autoplay", "picture-by-picture"} == adblock.LOW_QUALITY_PLAYER_TYPES
 
 
 def test_app_sources_ask_for_the_channel_player_as_that_app():
-    """`ios` and `ps5` are pool keys, not player types Twitch knows."""
+    """`ios`, `ps4` and the like are pool keys, not player types Twitch knows."""
     from app.services import twitch_playback
 
     assert twitch_playback.token_variables("ios") == ("site", "ios")
-    assert twitch_playback.token_variables("ps5") == ("site", "ps5")
+    assert twitch_playback.token_variables("ps4") == ("site", "ps4")
+    assert twitch_playback.token_variables("tvos") == ("site", "tvos")
     assert twitch_playback.token_variables("autoplay") == ("autoplay", "android")
     assert twitch_playback.token_variables("embed") == ("embed", "web")
 
 
 # --------------------------------------------------------------- the search
-def variant(height: int, fps: float = 60.0, *, player_type: str = "embed"):
+def variant(height: int, fps: float = 60.0, *, player_type: str = "ps4"):
     """A rendition as `twitch_playback` would hand one back."""
     from app.services.twitch_playback import Variant
 
@@ -177,10 +178,10 @@ def season(state) -> None:
 
 def full_ladders() -> dict[str, list]:
     return {
-        "embed": [variant(1080, player_type="embed")],
+        "ps4": [variant(1080, player_type="ps4")],
         "popout": [variant(1080, player_type="popout")],
         "ios": [variant(1080, player_type="ios")],
-        "ps5": [variant(1080, player_type="ps5")],
+        "tvos": [variant(1080, player_type="tvos")],
         "autoplay": [variant(360, 30.0, player_type="autoplay")],
         "picture-by-picture": [variant(360, 30.0, player_type="picture-by-picture")],
     }
@@ -233,7 +234,10 @@ async def test_tokens_are_minted_once_and_then_only_watched(monkeypatch):
 
 async def test_a_token_that_has_had_its_preroll_beats_a_fresh_one(monkeypatch):
     """Even at a lower resolution: a fresh token will be stitched in seconds."""
-    fake_masters(full_ladders(), monkeypatch)
+    from app.services import twitch_playback
+
+    ladders = {k: v for k, v in full_ladders().items() if k not in twitch_playback.TV_SOURCES}
+    fake_masters(ladders, monkeypatch)
 
     async def fetch(url: str):
         return 200, CLEAN
@@ -250,12 +254,27 @@ async def test_a_token_that_has_had_its_preroll_beats_a_fresh_one(monkeypatch):
     # Once the full-quality tokens have proven themselves too, picture wins.
     season(state)
     found = await refresh(state, fetch)
-    assert found.player_type == adblock.BACKUP_PLAYER_TYPES[0]
+    assert found.player_type == "popout"
     assert found.player_type not in adblock.LOW_QUALITY_PLAYER_TYPES
 
 
+async def test_a_new_tv_stream_beats_a_seasoned_preview_tier(monkeypatch):
+    """It has no preroll to wait out, so the picture decides at once."""
+    fake_masters(full_ladders(), monkeypatch)
+
+    async def fetch(url: str):
+        return 200, CLEAN
+
+    state = adblock.BackupState()
+    await refresh(state, fetch)
+    state.warm["autoplay"].born_at -= adblock.SEASON_SECONDS + 1
+    found = await refresh(state, fetch)
+    assert found is not None and found.player_type == "ps4"
+    assert found.seasoned is True and found.is_bridge is False
+
+
 async def test_a_token_is_seasoned_by_playing_out_its_preroll(monkeypatch):
-    fake_masters({"embed": [variant(1080, player_type="embed")]}, monkeypatch)
+    fake_masters({"popout": [variant(1080, player_type="popout")]}, monkeypatch)
     answers = iter([CLEAN, AD_MARKED, PREROLL_PLAYED_OUT])
 
     async def fetch(url: str):
@@ -268,7 +287,7 @@ async def test_a_token_is_seasoned_by_playing_out_its_preroll(monkeypatch):
     assert await refresh(state, fetch) is None, "a token carrying its preroll is not usable"
     found = await refresh(state, fetch)
     assert found is not None and found.seasoned is True
-    assert state.stitches == {"embed": 1}
+    assert state.stitches == {"popout": 1}
 
 
 async def test_only_tokens_whose_live_edge_is_content_are_offered(monkeypatch):
@@ -303,7 +322,7 @@ async def test_the_backup_matches_the_picture_being_served(monkeypatch):
     )
     fake_masters(
         {
-            "embed": [variant(1080, player_type="embed"), variant(360, 30.0, player_type="embed")],
+            "ps4": [variant(1080, player_type="ps4"), variant(360, 30.0, player_type="ps4")],
             "popout": [variant(360, 30.0, player_type="popout")],
             "autoplay": [variant(360, 30.0, player_type="autoplay")],
             "picture-by-picture": [variant(360, 30.0, player_type="picture-by-picture")],
@@ -320,7 +339,7 @@ async def test_the_backup_matches_the_picture_being_served(monkeypatch):
     found = await refresh(state, fetch, native_url=native.url)
 
     assert found is not None
-    assert found.player_type == "embed"
+    assert found.player_type == "ps4"
     assert found.quality == "best"
     assert found.is_bridge is False, "a same-picture backup is not a bridge"
     assert state.warm["autoplay"].is_bridge is True, "a degraded copy must be marked"
@@ -397,7 +416,7 @@ async def test_every_warm_token_is_a_viewer_of_its_own(monkeypatch):
 
 async def test_a_fresh_tokens_preroll_is_played_out_not_retired(monkeypatch):
     """The preroll is what seasons a token; retiring it would never let one season."""
-    minted = fake_masters({"embed": [variant(1080, player_type="embed")]}, monkeypatch)
+    minted = fake_masters({"ps4": [variant(1080, player_type="ps4")]}, monkeypatch)
 
     async def ads(url: str):
         return 200, AD_MARKED
@@ -406,14 +425,14 @@ async def test_a_fresh_tokens_preroll_is_played_out_not_retired(monkeypatch):
     await refresh(state, ads)
     await refresh(state, ads)
     await refresh(state, ads)
-    assert "embed" in state.warm
-    assert minted.count("embed") == 1
+    assert "ps4" in state.warm
+    assert minted.count("ps4") == 1
     assert state.midrolls == 0
 
 
 def test_a_second_pod_of_the_same_preroll_is_not_a_midroll():
     token = adblock.WarmToken(
-        player_type="embed",
+        player_type="ps4",
         quality="best",
         url="https://x/",
         exact=True,
@@ -493,6 +512,28 @@ async def test_a_stitched_scout_is_dropped_and_the_next_one_sent(monkeypatch):
     assert second is not None and second.url != first.url
     assert len(sent) == 2
     assert sent[0][0] != sent[1][0], "scouts alternate between the full-ladder types"
+
+
+async def test_a_tv_stream_covers_the_opening_preroll_without_scouts(monkeypatch):
+    """Every other source opens on the preroll; the TV apps' open clean.
+
+    It counts as seasoned from the start, which is also what stops the session
+    asking for scouts once it is on air.
+    """
+    fake_masters(full_ladders(), monkeypatch)
+    sent = fake_scouts(monkeypatch)
+
+    async def fetch(url: str):
+        return 200, (CLEAN if "/ps4/" in url else AD_MARKED)
+
+    state = adblock.BackupState()
+    await refresh(state, fetch)
+    state.scout_wanted = True
+    found = await refresh(state, fetch)
+    assert found is not None and found.player_type == "ps4"
+    assert found.is_bridge is False
+    assert found.seasoned is True
+    assert sent == []
 
 
 async def test_no_scout_is_sent_while_a_seasoned_token_is_clean(monkeypatch):
@@ -582,7 +623,7 @@ async def test_an_expired_token_is_dropped_and_re_minted(monkeypatch):
     monkeypatch.setattr(
         twitch_playback, "invalidate", lambda *args, **kwargs: dropped.append(args)
     )
-    minted = fake_masters({"embed": [variant(720, player_type="embed")]}, monkeypatch)
+    minted = fake_masters({"ps4": [variant(720, player_type="ps4")]}, monkeypatch)
 
     async def dead(url: str):
         return 403, ""
@@ -592,8 +633,8 @@ async def test_an_expired_token_is_dropped_and_re_minted(monkeypatch):
     for _ in range(adblock.MAX_WARM_FAILURES):
         await refresh(state, dead)
     assert dropped, "the cached master survived a dead variant url"
-    assert "embed" not in state.warm
+    assert "ps4" not in state.warm
 
     state.cooldowns.clear()
     await refresh(state, dead)
-    assert minted.count("embed") == 2
+    assert minted.count("ps4") == 2

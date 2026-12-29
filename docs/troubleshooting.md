@@ -203,8 +203,10 @@ is the `jellyfin-ts` one in the session list below.
 That hold means no clean copy was found — not that ad blocking failed. Breaks
 are covered from the channel's own recording of the broadcast, which never has
 ads in it. A channel without a usable one falls back to asking Twitch for the
-same stream on a different `playerType`, and since late 2026 those nearly always
-carry the same ads — so on these channels a break is mostly the hold:
+same stream as another player or app. Since late 2026 most of those carry the
+same ads; the ones for its PlayStation 4 and Apple TV apps (`ps4` and `tvos`)
+are the likeliest to be clean. When they are not either, a break on these
+channels is mostly the hold:
 
 - channels that do not store past broadcasts;
 - channels whose recording Twitch is not offering *yet*: one took half an hour
@@ -214,8 +216,8 @@ carry the same ads — so on these channels a break is mostly the hold:
   token** (Settings → Twitch) of a subscribed account opens those;
 - channels whose recording is fragmented MP4, which FlinchTV cannot cut yet.
 
-A recording runs up to about 12 seconds behind live and grows ten seconds at a
-time. So the built-in player can pause for a moment as a break begins, and
+A recording runs up to 10 to 20 seconds behind live, depending on the channel,
+and grows ten seconds at a time. So the built-in player can pause for a moment as a break begins, and
 Jellyfin receives the stream in ten-second bursts until the break is over. A
 viewer who joined during a break stays that much further behind live. If
 breaks stutter rather than pause once, check that the server can download

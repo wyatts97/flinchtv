@@ -88,14 +88,17 @@ MAX_BACKUP_FAILURES = 2
 # it. Twitch stamps PROGRAM-DATE-TIME at the transcoder, so copies of one
 # channel agree to well under a second; this only guards against a source that
 # does not, which would otherwise have every segment skipped as already covered.
-CLOCK_RESET_SECONDS = 20.0
+# Must stay above recording.MAX_LAG_SECONDS: a recording is honestly that far
+# behind, and re-basing on it would replay what has just been watched.
+CLOCK_RESET_SECONDS = 30.0
 
 # How far the timeline may fall behind live before a break is held, on a channel
 # whose recording can cover it (see services.recording). A recording's newest
-# piece is up to 12s old, so the viewer's buffer runs down while the first one
-# is written; holding sooner would commit black over time that is about to be
-# covered. Past this the recording is not coming, and the hold is all there is.
-RECORDING_HOLD_GRACE_SECONDS = 16.0
+# piece is up to 20s old on the slowest channels, so the viewer's buffer runs
+# down while the first one is written; holding sooner would commit black over
+# time that is about to be covered. Past this the recording is not coming, and
+# the hold is all there is. Kept under recording.MAX_LAG_SECONDS.
+RECORDING_HOLD_GRACE_SECONDS = 22.0
 
 MIN_RESOLVE_INTERVAL = 5.0
 MAX_CONSECUTIVE_FAILURES = 3

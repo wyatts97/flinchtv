@@ -258,3 +258,41 @@ async def test_a_variant_url_can_be_traced_back_to_its_rendition():
     # A streamlink-resolved url is not in the memory, and the caller then has
     # nothing to match against.
     assert tp.variant_for_url("https://video-weaver.test/x.m3u8") is None
+
+
+# ------------------------------------------------------------ TV app streams
+MASTER_V2 = """#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=6807948,RESOLUTION=1920x1080,CODECS="avc1.64002A,mp4a.40.2",FRAME-RATE=60.000,STABLE-VARIANT-ID="1080p60",IVS-NAME="1080p60",IVS-VARIANT-SOURCE="source"
+https://usher.test/v2-source.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=3400000,RESOLUTION=1280x720,CODECS="avc1.4D4020,mp4a.40.2",FRAME-RATE=60.000,STABLE-VARIANT-ID="720p60",IVS-NAME="720p60",IVS-VARIANT-SOURCE="transcode"
+https://usher.test/v2-720.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=852x480,CODECS="avc1.4D401F,mp4a.40.2",FRAME-RATE=30.000,STABLE-VARIANT-ID="480p30",IVS-NAME="480p30",IVS-VARIANT-SOURCE="transcode"
+https://usher.test/v2-480.m3u8
+"""
+
+
+def test_v2_renditions_are_named_like_the_old_endpoints():
+    """v2 has no groups to name them, and a channel's set quality is a name."""
+    variants = tp.parse_master(MASTER_V2)
+    assert [v.quality for v in variants] == ["best", "720p60", "480p"]
+    assert tp.pick_variant(variants, quality="720p60").url == "https://usher.test/v2-720.m3u8"
+    assert tp.pick_variant(variants, quality="480p").url == "https://usher.test/v2-480.m3u8"
+
+
+@pytest.mark.parametrize("source", sorted(tp.TV_SOURCES))
+@respx.mock
+async def test_tv_streams_are_asked_for_on_the_v2_endpoint(source: str):
+    token = respx.post(tp.GQL_URL).mock(return_value=httpx.Response(200, json=TOKEN_RESPONSE))
+    route = respx.get(url__startswith="https://usher.ttvnw.net/").mock(
+        return_value=httpx.Response(200, text=MASTER_V2)
+    )
+
+    await tp.fetch_master("adapt", source)
+
+    body = httpx.Response(200, content=token.calls.last.request.content).json()
+    assert body["variables"]["playerType"] == "site"
+    assert body["variables"]["platform"] == source
+    url = route.calls.last.request.url
+    assert url.path == "/api/v2/channel/hls/adapt.m3u8"
+    assert url.params["platform"] == source
+    assert url.params["supported_codecs"] == "avc1"

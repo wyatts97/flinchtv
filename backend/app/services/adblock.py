@@ -73,6 +73,15 @@ ad is ever stitched into, now comes ahead of everything but a token that is
 clean at the same picture - see services.recording. The pool is what is left
 for channels that have no recording to use.
 
+**The TV apps' streams** (`twitch_playback.TV_SOURCES`) are the exception, and
+lead the pool. On 28 December 2026 a channel gave every web, android, iOS and
+PS5 token the same preroll from its very first fetch, while `ps4` and `tvos`
+tokens minted in the same second were clean. VideoAdBlockForTwitch, which found
+them, reports that Twitch starts every new session with an ad once an address
+has opened too many, and that the TV apps' are not counted. So `ps5` and
+`embed`, never cleaner than the types that remain, gave up their places: the
+pool opens no more sessions than it did.
+
 That leaves the stream's very opening, where no token is through its preroll
 yet: every token was minted at the same moment and is stitched at the same
 moment. A fresh token used to have a clean opening of 5-9s before its preroll
@@ -99,13 +108,12 @@ log = get_logger(__name__)
 # tokens. Everything but the preview tiers carries the whole rendition ladder,
 # so it can cover a break at the picture already playing; `autoplay` and
 # `picture-by-picture` are capped at 360p - a smaller clean picture still beats
-# black. `embed` comes last of the full ladders: in December 2026 it was the one
-# type given every midroll even under a device id of its own.
+# black. The TV apps' streams come first: see the module docstring.
 BACKUP_PLAYER_TYPES = (
+    "ps4",
+    "tvos",
     "popout",
     "ios",
-    "ps5",
-    "embed",
     "autoplay",
     "picture-by-picture",
 )
@@ -147,7 +155,7 @@ MIDROLL_GAP_SECONDS = 20.0
 
 # Scouts (see the module docstring). Only the full-ladder types, so a scout
 # covers at the picture already playing.
-SCOUT_PLAYER_TYPES = ("embed", "popout")
+SCOUT_PLAYER_TYPES = ("ps4", "tvos")
 # Minimum time between scout mints. A scout is clean for 5-9s, so one every few
 # seconds has the next ready before the one on air is stitched.
 SCOUT_INTERVAL_SECONDS = 2.5
@@ -233,11 +241,18 @@ class WarmToken:
     new_viewer: bool = False
 
     def seasoned(self, now: float) -> bool:
+        # The TV apps' streams are not opened on a preroll, so there is none to
+        # wait out. Scouts are kept only for their opening, whatever they are.
+        if self.player_type in twitch_playback.TV_SOURCES and not self.new_viewer:
+            return True
+        return self._outlasted_preroll(now)
+
+    def _outlasted_preroll(self, now: float) -> bool:
         return self.seen_ads or now - self.born_at >= SEASON_SECONDS
 
     def is_midroll(self, now: float) -> bool:
         """Would an ad arriving now be a midroll, not part of this token's preroll?"""
-        if not self.seasoned(now):
+        if not self._outlasted_preroll(now):
             return False
         return self.last_ad_at == 0.0 or now - self.last_ad_at >= MIDROLL_GAP_SECONDS
 

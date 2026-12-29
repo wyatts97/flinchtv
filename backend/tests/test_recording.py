@@ -257,6 +257,25 @@ async def test_a_segment_still_downloading_holds_back_the_ones_after_it(cdn: Cdn
     assert [when for when, _ in listed] == [stamp(cdn.zero + 15 + i) for i in range(PIECES + 2)]
 
 
+async def test_a_recording_at_the_top_of_a_slow_channels_cycle_still_covers(cdn: Cdn):
+    """stableronaldo's peaks 20.4s behind live, every cycle (December 2026)."""
+    rec = found()
+    cdn.now += 20.4 - 4.0
+    assert pieces((await recording.fetch_playlist(rec.url))[1])
+    # The CDN's clock is a Date header: whole seconds.
+    assert rec.lag == pytest.approx(20.4, abs=1.0)
+    assert rec.lag > 18
+    assert rec.failures == 0
+
+
+def test_the_session_waits_for_as_long_as_a_recording_may_lag():
+    """Holding sooner commits black; re-basing on it would replay the past."""
+    from app.services import stream_session
+
+    assert 20.4 < stream_session.RECORDING_HOLD_GRACE_SECONDS < recording.MAX_LAG_SECONDS
+    assert recording.MAX_LAG_SECONDS < stream_session.CLOCK_RESET_SECONDS
+
+
 @pytest.mark.parametrize("case", ["stopped", "ended", "broken"])
 async def test_a_recording_that_stops_working_is_given_up(cdn: Cdn, case: str):
     rec = found()
@@ -434,8 +453,8 @@ async def test_the_recording_comes_after_only_a_proven_token_at_the_same_picture
         heights={"autoplay": 360, "picture-by-picture": 360},
     )
     # Not the 360p token, proven or not, nor a fresh one about to be stitched.
-    assert order[:2] == ["popout", "recording"]
-    assert "autoplay" in order[2:]
+    assert order[:4] == ["ps4", "tvos", "popout", "recording"]
+    assert "autoplay" in order[4:]
 
 
 async def test_the_recording_is_not_offered_to_a_client_that_cannot_wait(monkeypatch):
@@ -445,8 +464,8 @@ async def test_the_recording_is_not_offered_to_a_client_that_cannot_wait(monkeyp
 
 
 async def test_a_channel_without_a_recording_still_has_the_pool(monkeypatch):
-    order = await ranked(monkeypatch, seasoned=["embed"])
-    assert order[0] == "embed"
+    order = await ranked(monkeypatch, seasoned=["ps4"])
+    assert order[0] == "ps4"
     assert "recording" not in order
 
 

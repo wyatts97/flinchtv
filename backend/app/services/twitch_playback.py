@@ -42,6 +42,9 @@ log = get_logger(__name__)
 
 GQL_URL = "https://gql.twitch.tv/gql"
 USHER_URL = "https://usher.ttvnw.net/api/channel/hls/{login}.m3u8"
+# What Twitch's current players ask. Used for the TV apps' streams only: see
+# TV_SOURCES.
+USHER_V2_URL = "https://usher.ttvnw.net/api/v2/channel/hls/{login}.m3u8"
 
 # Twitch's public web client id - the same one its own player sends.
 CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"
@@ -64,7 +67,16 @@ ANDROID_PLAYER_TYPES = frozenset({"autoplay"})
 PLATFORM_SOURCES: dict[str, tuple[str, str]] = {
     "ios": ("site", "ios"),
     "ps5": ("site", "ps5"),
+    "ps4": ("site", "ps4"),
+    "tvos": ("site", "tvos"),
 }
+
+# The PlayStation 4 and Apple TV apps' streams, found by VideoAdBlockForTwitch
+# (December 2026). Measured here on 28 December 2026: on a channel giving every
+# other source the same preroll from the first fetch, both came back clean.
+# `tvos` only did so from usher's v2 endpoint - the old one stitched it like the
+# rest - so both are asked for there.
+TV_SOURCES = frozenset({"ps4", "tvos"})
 
 
 def token_variables(player_type: str) -> tuple[str, str]:
@@ -190,6 +202,13 @@ def parse_master(text: str) -> list[Variant]:
             except ValueError:
                 width = height = None
         group = attrs.get("VIDEO", "")
+        if not group and "IVS-NAME" in attrs:
+            # usher v2 has no groups: the rendition names itself.
+            name = attrs["IVS-NAME"]
+            source = attrs.get("IVS-VARIANT-SOURCE") == "source"
+            group = SOURCE_GROUP if source else name
+            # v1 spells 30fps renditions without the frame rate: 480p, not 480p30.
+            names[group] = name.removesuffix("30") if name.endswith("p30") else name
         try:
             bandwidth = int(attrs.get("BANDWIDTH", "0"))
         except ValueError:
@@ -318,6 +337,19 @@ async def access_token(
     return signature, value
 
 
+def usher_request(
+    login: str, player_type: str, signature: str, token: str
+) -> tuple[str, dict[str, str]]:
+    """(url, query) for the master playlist a playback token unlocks."""
+    params = usher_params(signature, token)
+    if player_type not in TV_SOURCES:
+        return USHER_URL.format(login=login), params
+    _, platform = token_variables(player_type)
+    del params["player"]
+    params |= {"platform": platform, "player_backend": "mediaplayer"}
+    return USHER_V2_URL.format(login=login), params
+
+
 def usher_params(signature: str, token: str) -> dict[str, str]:
     """The query Twitch's own player sends with a playback token."""
     return {
@@ -347,10 +379,11 @@ async def fetch_master(
     signature, token = await access_token(
         login, player_type, user_token=user_token, device_id=device_id
     )
+    url, params = usher_request(login, player_type, signature, token)
     try:
         response = await shared_http.get_client().get(
-            USHER_URL.format(login=login),
-            params=usher_params(signature, token),
+            url,
+            params=params,
             headers=shared_http.UPSTREAM_HEADERS,
             timeout=REQUEST_TIMEOUT,
             follow_redirects=True,

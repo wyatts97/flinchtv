@@ -31,7 +31,7 @@ backend/
       chat_accounts.py   each device's Twitch sign-in, token renewal, sending
       resolver.py        streamlink/yt-dlp -> playable url, with caching
       hls.py             playlist rewriting + Twitch ad detection  <-- most tested
-      adblock.py         backup-stream search: the recording, then other player types
+      adblock.py         backup-stream search: the recording, the TV apps' streams, then other player types
       recording.py       the channel's in-progress recording, cut into live segments
       stream_session.py  per-channel output continuity, ad-break coverage
       tuner.py           M3U / XMLTV generation

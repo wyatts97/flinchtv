@@ -60,10 +60,13 @@ PLAYER_TYPE = "recording"
 
 USHER_VOD_URL = "https://usher.ttvnw.net/vod/{video_id}.m3u8"
 
-# Furthest a recording may run behind live and still cover a break. The normal
-# range is 1-12s, a sawtooth as each 10s segment is finished; well past it the
-# recording has stopped, or its broadcast has.
-MAX_LAG_SECONDS = 18.0
+# Furthest a recording may run behind live and still cover a break. Its lag is a
+# sawtooth, rising 10s as each segment is written, and where that starts depends
+# on the channel: measured in December 2026 it peaked at 10s on some, 15s on
+# others and 20.4s on stableronaldo. At 18s that last one was dropped at the top
+# of every cycle, a few seconds of black each time, all break long. Well past the
+# peak, the recording has stopped, or its broadcast has.
+MAX_LAG_SECONDS = 25.0
 
 # How many of the newest recording segments are considered. Only ones not seen
 # yet are downloaded, so this is how far a run of missed polls can be made up.

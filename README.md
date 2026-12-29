@@ -372,6 +372,10 @@ Alexander Choporov (CoolCmd), BSD-3-Clause: the `picture-by-picture` player type
 backup search as soon as an ad pod appears at the live edge, and the shape of the replayed ad
 telemetry. Reimplemented from observed behaviour; no source was copied.
 
+Covering breaks with the streams Twitch gives its PlayStation 4 and Apple TV apps is a finding of
+**[VideoAdBlockForTwitch](https://github.com/cleanlock/VideoAdBlockForTwitch)** by cleanlock,
+GPL-3.0. Reimplemented; no source was copied.
+
 FlinchTV is not affiliated with or endorsed by Twitch or Jellyfin.
 
 ## License
