@@ -1,4 +1,4 @@
-fastapi==0.115.6
+fastapi==0.170.9
 uvicorn[standard]==0.34.0
 sqlmodel==0.0.22
 aiosqlite==0.20.0
@@ -8,13 +8,9 @@ pydantic-settings==2.7.1
 structlog==24.4.0
 argon2-cffi==23.1.0
 itsdangerous==2.2.0
-cryptography==44.0.0
-python-multipart==0.0.20
+cryptography==51.0.1
+python-multipart==0.0.37
 slowapi==0.1.9
-yt-dlp==2025.1.26
-streamlink==7.1.1
+yt-dlp==2026.12.12
+streamlink==8.7.0
 pywebpush==2.0.3
-# Held back: urllib3 2.8.0 breaks streamlink's Twitch requests (7.1.1 and 8.5.0
-# alike: "Unable to open URL: https://gql.twitch.tv/gql"), so every live stream
-# fails to start. Transitive via requests; pinned so a rebuild cannot pick it up.
-urllib3==2.7.0
