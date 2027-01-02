@@ -133,6 +133,9 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 docker compose up -d
 ```
 
+This builds the image from source. To download a ready-made one instead (Intel/AMD and ARM 64-bit),
+add `FLINCHTV_IMAGE=ghcr.io/wyatts97/flinchtv:latest` to `.env` and run `docker compose pull` first.
+
 **4. Open http://localhost:8730** (or your server's address) and follow the setup wizard: create
 the admin account, enter the Twitch app credentials, and choose how go-live is detected. Then
 add the channels you follow on the **Channels** page.
@@ -167,6 +170,16 @@ git pull
 docker compose up -d --build
 ```
 
+With the ready-made image:
+
+```bash
+git pull
+docker compose pull
+docker compose up -d
+```
+
+What changed is listed under [Releases](https://github.com/wyatts97/flinchtv/releases).
+
 ## Configuration
 
 Only paths and the session secret come from the environment (see [`.env.example`](.env.example)).
@@ -175,6 +188,7 @@ Only paths and the session secret come from the environment (see [`.env.example`
 | Variable | Default | Purpose |
 |---|---|---|
 | `FLINCHTV_SESSION_SECRET` | none | **Required.** Signs admin session cookies |
+| `FLINCHTV_IMAGE` | `flinchtv:local` | Image to run; set to `ghcr.io/wyatts97/flinchtv:latest` to skip building |
 | `FLINCHTV_PORT` | `8730` | Published HTTP port |
 | `FLINCHTV_PUBLIC_BASE_URL` | empty | Public HTTPS URL; enables EventSub webhooks |
 | `CONFIG_ROOT` | `./data/config` | Database, encryption key and logs |

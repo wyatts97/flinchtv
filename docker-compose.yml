@@ -5,7 +5,8 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    image: flinchtv:local
+    # Built from this folder unless .env names a published image instead.
+    image: ${FLINCHTV_IMAGE:-flinchtv:local}
     container_name: flinchtv
     restart: unless-stopped
     environment:

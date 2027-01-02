@@ -3,7 +3,8 @@
 # ---------------------------------------------------------------------------
 # Stage 1 - build the React SPA
 # ---------------------------------------------------------------------------
-FROM node:22-alpine AS frontend
+# Its output is the same for every platform, so it is built once, natively.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend
 
 WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json* ./
